@@ -6,13 +6,13 @@ import tempfile
 import time
 import unittest
 
-if "TI_VAR" not in os.environ:
-    _TMP = tempfile.TemporaryDirectory(prefix="ti-test-")
-    os.environ["TI_VAR"] = _TMP.name
+if "THREATSIEVE_VAR" not in os.environ:
+    _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
+    os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from ti import cases, config, db, graph, misp, store  # noqa: E402
+from threatsieve import cases, config, db, graph, misp, store  # noqa: E402
 
-assert "ti-test-" in str(config.VAR), "tests must not run against the real var/ folder"
+assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
 
 
@@ -138,7 +138,7 @@ class ReportFilterTests(unittest.TestCase):
     """Reference links and benign values in threat reports must not become indicators."""
 
     def _extract(self, text):
-        from ti import reports
+        from threatsieve import reports
         return reports.extract_iocs(text, "blog.example-vendor.com", lambda h: False)
 
     def test_reference_links_and_section_end(self):
@@ -170,7 +170,7 @@ class ReportFilterTests(unittest.TestCase):
 
 class CertWatchBrandTests(unittest.TestCase):
     def test_brand_owned(self):
-        from ti import certwatch
+        from threatsieve import certwatch
         with db.session() as con:
             con.execute("INSERT OR REPLACE INTO allow_domain(domain, rank, list) VALUES('microsoft.com', 20, 'tranco')")
             con.execute("INSERT OR REPLACE INTO allow_domain(domain, rank, list) VALUES('github.io', 900, 'tranco')")

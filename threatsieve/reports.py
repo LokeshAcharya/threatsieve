@@ -23,8 +23,8 @@ import httpx
 
 from . import db, ioc, store, warninglists
 
-log = logging.getLogger("ti.reports")
-UA = "Mozilla/5.0 (X11; Linux x86_64) ti-local/0.1"
+log = logging.getLogger("threatsieve.reports")
+UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 
 # (id, name, RSS URL, full text in feed?)  Checked 2026-12-21.
 SOURCES = [

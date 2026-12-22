@@ -1,4 +1,4 @@
-# ti-local
+# Threatsieve
 
 A threat-intelligence workbench that runs on one Linux machine, with no Docker and no cloud account.
 It collects 33 free feeds, scores every IP, domain, URL, hash and CVE it sees, and tells you **why** it
@@ -6,7 +6,7 @@ reached each verdict. You can look things up, collect them into cases, and expor
 firewall, Pi-hole or MISP.
 
 ```
-./ti.sh          # installs on first run, starts everything, opens the GUI at http://127.0.0.1:8800
+./threatsieve.sh          # installs on first run, starts everything, opens the GUI at http://127.0.0.1:8800
 ```
 
 ![Overview](docs/screenshots/overview.png)
@@ -27,7 +27,7 @@ firewall, Pi-hole or MISP.
 
 ## How it compares
 
-| | ti-local | IntelOwl | OpenCTI | MISP |
+| | Threatsieve | IntelOwl | OpenCTI | MISP |
 |---|---|---|---|---|
 | Install | one bash script, no Docker | Docker Compose | Docker, Elasticsearch | full web stack |
 | RAM | ~1.6 GB in use (measured, 29 processes) | 4 GB basic, 16 GB heavy use | 8 GB core + 8 GB Elasticsearch | 4 GB, 8 GB recommended |
@@ -51,21 +51,21 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 42 offline unit tests (`./ti.sh test`).
+- **Tests:** 42 offline unit tests (`./threatsieve.sh test`).
 
 ***REMOVED***
 
 ## Commands
 
 ```
-./ti.sh              start everything and open the GUI (Ctrl+C stops it)
-./ti.sh --background start without a terminal;  ./ti.sh stop  to stop
-./ti.sh status       what is running
-./ti.sh lookup X     look up an indicator from the terminal
-./ti.sh update       fetch all feeds now
-./ti.sh certstream   install the local CertStream server (optional)
-./ti.sh desktop      add it to your applications menu
-./ti.sh test         run the unit tests
+./threatsieve.sh               start everything and open the GUI (Ctrl+C stops it)
+./threatsieve.sh --background  start without a terminal;  ./threatsieve.sh stop  to stop
+./threatsieve.sh status        what is running
+./threatsieve.sh lookup X      look up an indicator from the terminal
+./threatsieve.sh update        fetch all feeds now
+./threatsieve.sh certstream    install the local CertStream server (optional)
+./threatsieve.sh desktop       add it to your applications menu
+./threatsieve.sh test          run the unit tests
 ```
 
 Keyboard: `/` search · `g o` overview · `g i` indicators · `g c` cases · `g r` reports · `?` all shortcuts.

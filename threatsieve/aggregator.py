@@ -12,7 +12,7 @@ from datetime import datetime
 from . import config, db, ioc, store
 from .feeds import FEEDS_BY_ID
 
-log = logging.getLogger("ti.aggregator")
+log = logging.getLogger("threatsieve.aggregator")
 
 _CLASS_TO_CATEGORY = {"c2-server": "c2", "phishing": "phishing", "malware-distribution": "malware",
                       "brute-force": "bruteforce", "scanner": "scanner", "spam": "bad-network",

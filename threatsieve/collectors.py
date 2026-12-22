@@ -20,8 +20,8 @@ import httpx
 from . import config, db, store
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
-log = logging.getLogger("ti.collectors")
-UA = "Mozilla/5.0 (X11; Linux x86_64) ti-local/0.1"
+log = logging.getLogger("threatsieve.collectors")
+UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 
 
 class NotModified(Exception):
@@ -416,7 +416,7 @@ def _warninglists_run(con):
             r.raise_for_status()
             return r.content
         n, note = warninglists.build(fetch)
-        cleaned = __import__("ti.reports", fromlist=["clean_existing"]).clean_existing(con)
+        cleaned = __import__("threatsieve.reports", fromlist=["clean_existing"]).clean_existing(con)
     if cleaned["removed"]:
         note += f"; removed {cleaned['removed']} reference links/benign hashes from reports"
     return n, note[:200], hashlib.sha256(warninglists.LOCAL.read_bytes()).digest()

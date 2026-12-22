@@ -7,17 +7,33 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VAR = Path(os.environ["TI_VAR"]) if os.environ.get("TI_VAR") else ROOT / "var"   # TI_VAR: used by tests
+VAR = Path(os.environ["THREATSIEVE_VAR"]) if os.environ.get("THREATSIEVE_VAR") else ROOT / "var"  # tests set it
 LOG_DIR = VAR / "log"
-DB_PATH = VAR / "ti.db"                       # the tool's own database
+DB_PATH = VAR / "threatsieve.db"              # the tool's own database
 EVENTS_DB = VAR / "intelmq-events.db"         # IntelMQ writes raw events here
 INTELMQ_ROOT = VAR / "intelmq"                # INTELMQ_ROOT_DIR
 VALKEY_SOCKET = VAR / "valkey.sock"
 CACHE_DIR = VAR / "cache"                     # downloaded feed files
 SETTINGS_FILE = VAR / "settings.json"
 
+
+
+def _migrate_old_names() -> None:
+    """The project was called ti-local: move var/ti.db (and its WAL files) and the log to the new names.
+    Runs at import; only acts when the old file exists and the new one does not (the tool is stopped then)."""
+    for old, new in ((VAR / "ti.db", DB_PATH), (VAR / "ti.db-wal", VAR / "threatsieve.db-wal"),
+                     (VAR / "ti.db-shm", VAR / "threatsieve.db-shm"), (LOG_DIR / "ti.log", LOG_DIR / "threatsieve.log")):
+        if old.exists() and not new.exists():
+            try:
+                old.rename(new)
+            except OSError:
+                pass
+
+
+_migrate_old_names()
+
 HOST = "127.0.0.1"
-PORT = int(os.environ.get("TI_PORT", "8800"))
+PORT = int(os.environ.get("THREATSIEVE_PORT", "8800"))
 
 # API providers that can take a key. Keys are entered in the GUI (Settings page).
 PROVIDERS = {
@@ -63,7 +79,7 @@ DEFAULT_SETTINGS = {
     "keys": {k: "" for k in PROVIDERS},
     "allowlist_extra": [],      # your own domains/IPs that must never be flagged
     "auto_enrich": True,        # run no-key enrichers (Shodan InternetDB) when opening an indicator
-    "certwatch_enabled": False,  # certificate watch (needs a CertStream server, see ti/certwatch.py)
+    "certwatch_enabled": False,  # certificate watch (needs a CertStream server, see threatsieve/certwatch.py)
     "certwatch_url": "ws://127.0.0.1:8803/domains-only",
     "certwatch_keywords": [],    # brand words to look for in new certificates
 }

@@ -20,9 +20,9 @@ from datetime import datetime, timezone
 from .exports import _stable_uuid4
 from .feeds import CATEGORY_LABELS
 
-ORG = {"name": "ti-local", "uuid": str(_stable_uuid4("ti-local-org"))}
+ORG = {"name": "threatsieve", "uuid": str(_stable_uuid4("threatsieve-org"))}
 
-# ti type -> MISP attribute type, category (describeTypes sane_defaults)
+# threatsieve type -> MISP attribute type, category (describeTypes sane_defaults)
 _TYPES = {
     "domain": ("domain", "Network activity"),
     "url": ("url", "Network activity"),
@@ -60,7 +60,7 @@ def attribute(row: dict, event_key: str, comment: str = "") -> dict | None:
         return None
     a = {
         "category": mt[1],
-        "comment": comment or f"ti-local score {row.get('score', 0)} ({row.get('verdict', 'unknown')})",
+        "comment": comment or f"threatsieve score {row.get('score', 0)} ({row.get('verdict', 'unknown')})",
         "deleted": False,
         "disable_correlation": False,
         "timestamp": str(int(row.get("last_seen") or time.time())),
@@ -73,7 +73,7 @@ def attribute(row: dict, event_key: str, comment: str = "") -> dict | None:
         a["first_seen"] = _iso(int(row["first_seen"]))
     if row.get("last_seen") and int(row["last_seen"]) >= int(row.get("first_seen") or 0):
         a["last_seen"] = _iso(int(row["last_seen"]))
-    t = [_tag(f'ti-local:category="{CATEGORY_LABELS.get(c, c)}"') for c in tags if c in CATEGORY_LABELS]
+    t = [_tag(f'threatsieve:category="{CATEGORY_LABELS.get(c, c)}"') for c in tags if c in CATEGORY_LABELS]
     if t:                       # PyMISP omits an empty Tag list
         a["Tag"] = t
     return a
@@ -85,7 +85,7 @@ def event(key: str, info: str, date: str, rows: list[dict], tlp: str = "amber",
     """Build {"Event": ...} exactly as PyMISP MISPEvent.to_feed() would."""
     attrs = [a for a in (attribute(r, key, (comments or {}).get((r["type"], r["value"]), "")) for r in rows) if a]
     ts = max([int(a["timestamp"]) for a in attrs] or [int(time.time())])
-    tags = [_tag(f"tlp:{tlp}", _TLP_COLOUR.get(tlp, "#ffc000")), _tag("ti-local:source=\"aggregated free feeds\"")]
+    tags = [_tag(f"tlp:{tlp}", _TLP_COLOUR.get(tlp, "#ffc000")), _tag("threatsieve:source=\"aggregated free feeds\"")]
     tags += [_tag(t) for t in (extra_tags or [])]
     return {"Event": {
         "analysis": str(analysis),
@@ -138,7 +138,7 @@ def day_rows(con, day: str, min_score: int) -> list[dict]:
 
 def day_event(con, day: str, min_score: int) -> dict:
     rows = day_rows(con, day, min_score)
-    return event(f"day|{day}|{min_score}", f"ti-local: indicators first seen {day} (score ≥ {min_score})",
+    return event(f"day|{day}|{min_score}", f"threatsieve: indicators first seen {day} (score ≥ {min_score})",
                  day, rows, threat_level=2, analysis=2)
 
 

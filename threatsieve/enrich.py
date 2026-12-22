@@ -18,8 +18,8 @@ import httpx
 
 from . import config, db, store
 
-log = logging.getLogger("ti.enrich")
-UA = "Mozilla/5.0 (X11; Linux x86_64) ti-local/0.1"
+log = logging.getLogger("threatsieve.enrich")
+UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 HOUR = 3600
 
 

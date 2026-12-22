@@ -1,4 +1,4 @@
-"""Main process: background scheduler + web GUI. Started by ti.sh (which also runs Valkey and IntelMQ)."""
+"""Main process: background scheduler + web GUI. Started by threatsieve.sh (which also runs Valkey and IntelMQ)."""
 from __future__ import annotations
 
 import logging
@@ -11,13 +11,13 @@ import uvicorn
 from . import aggregator, collectors, config, db, store
 from .feeds import FEEDS
 
-log = logging.getLogger("ti")
+log = logging.getLogger("threatsieve")
 _stop = threading.Event()
 
 
 def setup_logging() -> None:
     config.ensure_dirs()
-    h = logging.handlers.RotatingFileHandler(config.LOG_DIR / "ti.log", maxBytes=5_000_000, backupCount=3)
+    h = logging.handlers.RotatingFileHandler(config.LOG_DIR / "threatsieve.log", maxBytes=5_000_000, backupCount=3)
     h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     root = logging.getLogger()
     root.setLevel(logging.INFO)
@@ -77,7 +77,7 @@ def main() -> None:
     certwatch.start()           # idles until enabled on the Watchlist page
     log.info("starting web GUI on http://%s:%s", config.HOST, config.PORT)
     try:
-        uvicorn.run("ti.web:app", host=config.HOST, port=config.PORT, log_level="warning", access_log=False)
+        uvicorn.run("threatsieve.web:app", host=config.HOST, port=config.PORT, log_level="warning", access_log=False)
     finally:
         certwatch.stop()
         _stop.set()

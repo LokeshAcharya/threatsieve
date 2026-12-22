@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# ti.sh: one command for the local threat-intelligence tool.
+# threatsieve.sh: one command for the local threat-intelligence tool.
 #
-#   ./ti.sh             start everything (Valkey → IntelMQ bots → scheduler + GUI) and open the GUI.
+#   ./threatsieve.sh             start everything (Valkey → IntelMQ bots → scheduler + GUI) and open the GUI.
 #                       Ctrl+C (or "Shut down" in the GUI) stops everything again.
-#   ./ti.sh install     one-time setup (also runs automatically on first start)
-#   ./ti.sh stop        stop everything (when started with --background or from the app menu)
-#   ./ti.sh status      show what is running
-#   ./ti.sh logs        follow the logs
-#   ./ti.sh lookup X    look up an IP/domain/URL/hash/CVE from the terminal
-#   ./ti.sh update      fetch all feeds now
-#   ./ti.sh desktop     add "Threat Intel" to your applications menu
-#   ./ti.sh certstream  install the local CertStream server for the certificate watch (optional)
-#   ./ti.sh test        run the unit tests (offline, uses a temporary data folder)
-#   ./ti.sh --background   start without keeping the terminal (used by the menu entry)
+#   ./threatsieve.sh install     one-time setup (also runs automatically on first start)
+#   ./threatsieve.sh stop        stop everything (when started with --background or from the app menu)
+#   ./threatsieve.sh status      show what is running
+#   ./threatsieve.sh logs        follow the logs
+#   ./threatsieve.sh lookup X    look up an IP/domain/URL/hash/CVE from the terminal
+#   ./threatsieve.sh update      fetch all feeds now
+#   ./threatsieve.sh desktop     add "Threatsieve" to your applications menu
+#   ./threatsieve.sh certstream  install the local CertStream server for the certificate watch (optional)
+#   ./threatsieve.sh test        run the unit tests (offline, uses a temporary data folder)
+#   ./threatsieve.sh --background   start without keeping the terminal (used by the menu entry)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -23,17 +23,17 @@ VENV="$ROOT/.venv"
 PY="$VENV/bin/python"
 LOCAL="$ROOT/.local"
 SOCK="$VAR/valkey.sock"
-PORT="${TI_PORT:-8800}"
+PORT="${THREATSIEVE_PORT:-8800}"
 URL="http://127.0.0.1:$PORT"
-APP_PID_FILE="$VAR/ti.pid"
-SUP_PID_FILE="$VAR/ti-supervisor.pid"
+APP_PID_FILE="$VAR/threatsieve.pid"
+SUP_PID_FILE="$VAR/threatsieve-supervisor.pid"
 VALKEY_VERSION="9.2.2"            # latest stable on 2026-12-21 (same as Arch's package)
 PY_VERSION="3.13"                 # IntelMQ 3.5.0 supports up to Python 3.13
 
 export INTELMQ_ROOT_DIR="$VAR/intelmq/"
 export PATH="$VENV/bin:$LOCAL/bin:$HOME/.local/bin:$PATH"
 export PYTHONWARNINGS="ignore::UserWarning"
-export TI_PORT="$PORT"
+export THREATSIEVE_PORT="$PORT"
 
 if [[ -t 1 ]]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'; else B=; G=; Y=; R=; D=; N=; fi
 say()  { printf '%s\n' "${B}▸${N} $*"; }
@@ -70,7 +70,7 @@ install_uv() {
   if command -v pipx >/dev/null; then pipx install uv >/dev/null && ok "uv installed with pipx" && return 0; fi
   if command -v pacman >/dev/null && ask "Install uv with 'sudo pacman -S uv'?" y; then sudo pacman -S --needed --noconfirm uv && return 0; fi
   if command -v pip >/dev/null; then pip install --user --break-system-packages uv >/dev/null 2>&1 && return 0; fi
-  die "Could not install uv. Install it (https://docs.astral.sh/uv/) and run ./ti.sh install again."
+  die "Could not install uv. Install it (https://docs.astral.sh/uv/) and run ./threatsieve.sh install again."
 }
 
 install_valkey() {
@@ -102,10 +102,10 @@ cmd_install() {
   ok "Python packages installed ($("$PY" -c 'import intelmq;print("IntelMQ",intelmq.__version__)' 2>/dev/null))"
   install_valkey
   mkdir -p "$VAR" "$LOG"
-  "$PY" -m ti.cli init >/dev/null && ok "Databases and IntelMQ configuration ready"
-  if [[ ! -f "$HOME/.local/share/applications/threat-intel.desktop" ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] \
-     && ask "Add 'Threat Intel' to your applications menu?" y; then cmd_desktop; fi
-  say "${G}Installed.${N} Start it with: ${B}./ti.sh${N}"
+  "$PY" -m threatsieve.cli init >/dev/null && ok "Databases and IntelMQ configuration ready"
+  if [[ ! -f "$HOME/.local/share/applications/threatsieve.desktop" ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] \
+     && ask "Add 'Threatsieve' to your applications menu?" y; then cmd_desktop; fi
+  say "${G}Installed.${N} Start it with: ${B}./threatsieve.sh${N}"
 }
 
 # certstream-server-go (for the optional certificate watch). Pinned release, SHA-256 checked
@@ -133,25 +133,25 @@ cmd_certstream() {
 
 cmd_desktop() {
   local dir="$HOME/.local/share/applications"; mkdir -p "$dir"
-  install -m 644 "$ROOT/ti/static/icon.svg" "$HOME/.local/share/icons/threat-intel.svg" 2>/dev/null \
-    || { mkdir -p "$HOME/.local/share/icons" && cp "$ROOT/ti/static/icon.svg" "$HOME/.local/share/icons/threat-intel.svg"; }
-  cat >"$dir/threat-intel.desktop" <<EOF
+  install -m 644 "$ROOT/threatsieve/static/icon.svg" "$HOME/.local/share/icons/threatsieve.svg" 2>/dev/null \
+    || { mkdir -p "$HOME/.local/share/icons" && cp "$ROOT/threatsieve/static/icon.svg" "$HOME/.local/share/icons/threatsieve.svg"; }
+  cat >"$dir/threatsieve.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Threat Intel
+Name=Threatsieve
 Comment=Local threat-intelligence aggregator
-Exec="$ROOT/ti.sh" --background
-Icon=$HOME/.local/share/icons/threat-intel.svg
+Exec="$ROOT/threatsieve.sh" --background
+Icon=$HOME/.local/share/icons/threatsieve.svg
 Terminal=false
 Categories=Network;Security;System;
 Actions=stop;
 
 [Desktop Action stop]
-Name=Shut down Threat Intel
-Exec="$ROOT/ti.sh" stop
+Name=Shut down Threatsieve
+Exec="$ROOT/threatsieve.sh" stop
 EOF
   command -v update-desktop-database >/dev/null && update-desktop-database "$dir" >/dev/null 2>&1 || true
-  ok "Added 'Threat Intel' to the applications menu"
+  ok "Added 'Threatsieve' to the applications menu"
 }
 
 # ---------------------------------------------------------------- services
@@ -159,7 +159,7 @@ valkey_up() { local cli; cli="$(find_cli)" || return 1; [[ -S $SOCK ]] && "$cli"
 
 start_valkey() {
   valkey_up && { ok "Valkey already running"; return 0; }
-  local srv; srv="$(find_valkey)" || die "No Valkey/Redis server found; run ./ti.sh install"
+  local srv; srv="$(find_valkey)" || die "No Valkey/Redis server found; run ./threatsieve.sh install"
   rm -f "$SOCK"
   cat >"$VAR/valkey.conf" <<EOF
 # Private queue server for IntelMQ (Unix socket only, no network port, no disk persistence)
@@ -187,7 +187,7 @@ stop_valkey() {
 }
 
 start_intelmq() {
-  "$PY" -c 'from ti import db, intelmq_conf as c; c.write_runtime(db.disabled_intelmq_feeds())'
+  "$PY" -c 'from threatsieve import db, intelmq_conf as c; c.write_runtime(db.disabled_intelmq_feeds())'
   local out; out="$(intelmqctl start 2>&1 || true)"
   local n_run n_all
   n_run="$(grep -c ' is running' <<<"$out" || true)"; n_all="$(grep -c '^Starting ' <<<"$out" || true)"
@@ -208,7 +208,7 @@ app_alive() { [[ -f $APP_PID_FILE ]] && kill -0 "$(cat "$APP_PID_FILE")" 2>/dev/
 gui_up() { curl -fsS --max-time 2 "$URL/health" 2>/dev/null | grep -q '"ok":true'; }
 
 open_gui() {
-  [[ ${TI_NO_BROWSER:-0} == 1 ]] && return 0
+  [[ ${THREATSIEVE_NO_BROWSER:-0} == 1 ]] && return 0
   if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xdg-open >/dev/null; then
     xdg-open "$URL" >/dev/null 2>&1 &
   else
@@ -229,7 +229,7 @@ cleanup() {
   stop_intelmq; ok "IntelMQ bots stopped"
   stop_valkey; ok "Valkey stopped"
   rm -f "$SUP_PID_FILE"
-  say "All stopped. Run ./ti.sh to start again."
+  say "All stopped. Run ./threatsieve.sh to start again."
 }
 
 cmd_run() {
@@ -237,21 +237,21 @@ cmd_run() {
   mkdir -p "$VAR" "$LOG"
   if gui_up; then ok "Already running"; open_gui; exit 0; fi
   if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then
-    die "Port $PORT is used by another program. Start with a different port: TI_PORT=8810 ./ti.sh"
+    die "Port $PORT is used by another program. Start with a different port: THREATSIEVE_PORT=8810 ./threatsieve.sh"
   fi
   echo $$ >"$SUP_PID_FILE"
   trap 'cleanup; exit 130' INT TERM HUP
-  say "Starting Threat Intel"
+  say "Starting Threatsieve"
   start_valkey
   start_intelmq
-  "$PY" -m ti.app >>"$LOG/app.out" 2>&1 &
+  "$PY" -m threatsieve.app >>"$LOG/app.out" 2>&1 &
   echo $! >"$APP_PID_FILE"
   for i in $(seq 120); do
     gui_up && break
-    app_alive || { cleanup; die "The GUI failed to start; see $LOG/app.out and $LOG/ti.log"; }
+    app_alive || { cleanup; die "The GUI failed to start; see $LOG/app.out and $LOG/threatsieve.log"; }
     sleep 0.25
   done
-  gui_up || { cleanup; die "The GUI did not answer within 30 s; see $LOG/ti.log"; }
+  gui_up || { cleanup; die "The GUI did not answer within 30 s; see $LOG/threatsieve.log"; }
   ok "GUI ready at ${B}$URL${N}"
   open_gui
   say "Running. ${D}Press Ctrl+C here (or use “Shut down” in the GUI) to stop everything.${N}"
@@ -263,9 +263,9 @@ cmd_run() {
 cmd_background() {
   if gui_up; then open_gui; exit 0; fi
   mkdir -p "$LOG"
-  setsid nohup "$ROOT/ti.sh" run >>"$LOG/supervisor.log" 2>&1 < /dev/null &
+  setsid nohup "$ROOT/threatsieve.sh" run >>"$LOG/supervisor.log" 2>&1 < /dev/null &
   disown || true
-  say "Starting in the background (log: $LOG/supervisor.log). Stop with: ./ti.sh stop"
+  say "Starting in the background (log: $LOG/supervisor.log). Stop with: ./threatsieve.sh stop"
 }
 
 cmd_stop() {
@@ -296,17 +296,17 @@ for k, v in sorted(d.items()):
         print(f"    {k}: {v}")
 EOF
   fi
-  [[ -x $PY ]] && "$PY" -m ti.cli stats 2>/dev/null | head -5 || true
+  [[ -x $PY ]] && "$PY" -m threatsieve.cli stats 2>/dev/null | head -5 || true
 }
 
-cmd_logs() { touch "$LOG/ti.log"; exec tail -n 40 -F "$LOG/ti.log" "$LOG/app.out" "$VAR"/intelmq/var/log/*.log; }
+cmd_logs() { touch "$LOG/threatsieve.log"; exec tail -n 40 -F "$LOG/threatsieve.log" "$LOG/app.out" "$VAR"/intelmq/var/log/*.log; }
 
 cmd_update() {
-  [[ -x $PY ]] || die "Run ./ti.sh install first"
-  "$PY" -m ti.cli collect
+  [[ -x $PY ]] || die "Run ./threatsieve.sh install first"
+  "$PY" -m threatsieve.cli collect
   if valkey_up; then
     local bot
-    for bot in $("$PY" -c 'from ti import db; from ti.feeds import FEEDS; off=db.disabled_intelmq_feeds(); print(" ".join(f.id+"-collector" for f in FEEDS if f.kind=="intelmq" and f.id not in off))'); do
+    for bot in $("$PY" -c 'from threatsieve import db; from threatsieve.feeds import FEEDS; off=db.disabled_intelmq_feeds(); print(" ".join(f.id+"-collector" for f in FEEDS if f.kind=="intelmq" and f.id not in off))'); do
       intelmqctl restart "$bot" >/dev/null 2>&1 || warn "could not restart $bot"
     done
     ok "IntelMQ collectors restarted (each downloads its feed on start)"; fi
@@ -319,11 +319,11 @@ case "${1:-run}" in
   stop) cmd_stop ;;
   status) cmd_status ;;
   logs) cmd_logs ;;
-  lookup) shift; [[ $# -gt 0 ]] || die "Usage: ./ti.sh lookup <value>"; exec "$PY" -m ti.cli lookup "$@" ;;
+  lookup) shift; [[ $# -gt 0 ]] || die "Usage: ./threatsieve.sh lookup <value>"; exec "$PY" -m threatsieve.cli lookup "$@" ;;
   update) cmd_update ;;
   desktop) cmd_desktop ;;
   certstream) cmd_certstream ;;
-  test) [[ -x $VENV/bin/python ]] || die "Not installed yet; run ./ti.sh install"; cd "$ROOT" && exec "$VENV/bin/python" -m unittest discover -s tests -v ;;
+  test) [[ -x $VENV/bin/python ]] || die "Not installed yet; run ./threatsieve.sh install"; cd "$ROOT" && exec "$VENV/bin/python" -m unittest discover -s tests -v ;;
   -h|--help|help) sed -n '2,/^set -euo/{/^#/p}' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "Unknown command '$1'. Try ./ti.sh help" ;;
+  *) die "Unknown command '$1'. Try ./threatsieve.sh help" ;;
 esac

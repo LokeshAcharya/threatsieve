@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Threat Intel{% endblock %} · ti-local</title>
+<title>{% block title %}Local threat intelligence{% endblock %} · Threatsieve</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<script>try{var t=localStorage.getItem('ti-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script>try{var t=localStorage.getItem('threatsieve-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="preload" href="/static/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css?v={{ version }}-5">
@@ -14,7 +14,7 @@
 <body>
 <div class="shell">
   <aside class="side" id="side">
-    <a class="brand" href="/">{{ icon('logo') }}<span>Threat Intel<small>ti-local {{ version }}</small></span></a>
+    <a class="brand" href="/">{{ icon('logo') }}<span>Threatsieve<small>v{{ version }} · local</small></span></a>
     <nav class="nav" aria-label="Main">
       <a href="/" class="{{ 'on' if nav == 'dashboard' }}">{{ icon('dash') }}Overview</a>
       <a href="/indicators" class="{{ 'on' if nav in ('indicators', 'search') }}">{{ icon('list') }}Indicators</a>
@@ -88,7 +88,7 @@
   });
   // investigation trail: the last indicators you opened (kept in this browser only)
   try {
-    const KEY = 'ti-recent', m = location.pathname.match(/^\/i\/([a-z0-9]+)\/(.+)$/);
+    const KEY = 'threatsieve-recent', m = location.pathname.match(/^\/i\/([a-z0-9]+)\/(.+)$/);
     let r = JSON.parse(localStorage.getItem(KEY) || '[]');
     if (m) {
       const item = {p: location.pathname, v: decodeURIComponent(m[2])};
@@ -107,8 +107,8 @@
   tb.addEventListener('click', () => {
     const cur = document.documentElement.dataset.theme || '';
     const next = order[(order.indexOf(cur) + 1) % 3];
-    if (next) { document.documentElement.dataset.theme = next; localStorage.setItem('ti-theme', next); }
-    else { delete document.documentElement.dataset.theme; localStorage.removeItem('ti-theme'); }
+    if (next) { document.documentElement.dataset.theme = next; localStorage.setItem('threatsieve-theme', next); }
+    else { delete document.documentElement.dataset.theme; localStorage.removeItem('threatsieve-theme'); }
     show();
   });
   show();

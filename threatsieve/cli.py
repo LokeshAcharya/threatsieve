@@ -1,11 +1,11 @@
-"""Command-line helpers used by ti.sh (and handy on their own).
+"""Command-line helpers used by threatsieve.sh (and handy on their own).
 
-  python -m ti.cli init              create databases, IntelMQ config folders, runtime.yaml
-  python -m ti.cli lookup <value>    look an indicator up in the local data
-  python -m ti.cli collect [feed]    run built-in collectors now (all, or one)
-  python -m ti.cli aggregate         merge pending IntelMQ events
-  python -m ti.cli rescore           recompute every score
-  python -m ti.cli stats             counts per type/verdict and feed health
+  python -m threatsieve.cli init              create databases, IntelMQ config folders, runtime.yaml
+  python -m threatsieve.cli lookup <value>    look an indicator up in the local data
+  python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or one)
+  python -m threatsieve.cli aggregate         merge pending IntelMQ events
+  python -m threatsieve.cli rescore           recompute every score
+  python -m threatsieve.cli stats             counts per type/verdict and feed health
 """
 from __future__ import annotations
 

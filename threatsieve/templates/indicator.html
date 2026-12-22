@@ -249,8 +249,8 @@
     tabs.forEach(t => { const on = t.dataset.view === v; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
     document.querySelectorAll('#relations [data-pane]').forEach(p => p.hidden = p.dataset.pane !== v);
   };
-  tabs.forEach(t => t.addEventListener('click', e => { e.preventDefault(); show(t.dataset.view); localStorage.setItem('ti-rel', t.dataset.view); }));
-  if (tabs.length) show(location.hash === '#graph' ? 'graph' : (localStorage.getItem('ti-rel') || 'list'));
+  tabs.forEach(t => t.addEventListener('click', e => { e.preventDefault(); show(t.dataset.view); localStorage.setItem('threatsieve-rel', t.dataset.view); }));
+  if (tabs.length) show(location.hash === '#graph' ? 'graph' : (localStorage.getItem('threatsieve-rel') || 'list'));
 }
 </script>
 {% endblock %}

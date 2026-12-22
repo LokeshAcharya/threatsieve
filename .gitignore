@@ -1,6 +1,6 @@
 # Runtime data: downloaded feed data (not ours to redistribute), databases, logs, and API keys (var/settings.json)
 var/
-# Local toolchain: Python venv, Valkey and certstream-server-go binaries (installed by ./ti.sh install)
+# Local toolchain: Python venv, Valkey and certstream-server-go binaries (installed by ./threatsieve.sh install)
 .venv/
 .local/
 __pycache__/

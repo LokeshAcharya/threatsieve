@@ -35,7 +35,7 @@
     <textarea id="ctk" name="keywords" rows="3" placeholder="mycompany&#10;mybrand">{{ s.certwatch_keywords|join('\n') }}</textarea>
     <label class="small" for="ctu">CertStream server</label>
     <input id="ctu" type="text" name="url" value="{{ s.certwatch_url }}" spellcheck="false">
-    <p class="small faint" style="margin:0">Default: a local certstream-server-go (start it with <code>./ti.sh certstream</code>; about 15 Mbit/s of download while running).
+    <p class="small faint" style="margin:0">Default: a local certstream-server-go (start it with <code>./threatsieve.sh certstream</code>; about 15 Mbit/s of download while running).
       The public server <code>wss://certstream.calidog.io/</code> also works when it is up.</p>
     <div class="row"><label class="switch"><input type="checkbox" name="enabled" value="1" {{ 'checked' if s.certwatch_enabled }}> Watch new certificates</label>
       <span class="spacer"></span><button class="btn primary">Save</button></div>

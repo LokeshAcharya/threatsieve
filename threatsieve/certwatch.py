@@ -20,17 +20,17 @@ import time
 
 from . import config, db, ioc, store
 
-log = logging.getLogger("ti.certwatch")
+log = logging.getLogger("threatsieve.certwatch")
 DEFAULT_URL = "ws://127.0.0.1:8803/domains-only"
 FEED = "ct-watch"
 
 status = {"state": "off", "detail": "", "since": None, "seen": 0, "matched": 0}
 
-# Local certstream-server-go (installed by "./ti.sh certstream"; v1.10.2, SHA-256 checked against the
+# Local certstream-server-go (installed by "./threatsieve.sh certstream"; v1.10.2, SHA-256 checked against the
 # release's checksums.txt). Started only while the watch is on and points at the local address.
 LOCAL_BIN = config.ROOT / ".local" / "bin" / "certstream-server-go"
 LOCAL_DIR = config.VAR / "certstream"
-LOCAL_CONFIG = """# written by ti/certwatch.py; config keys checked against certstream-server-go internal/config
+LOCAL_CONFIG = """# written by threatsieve/certwatch.py; config keys checked against certstream-server-go internal/config
 webserver:
   listen_addr: "127.0.0.1"
   listen_port: 8803
@@ -67,7 +67,7 @@ def _ensure_local_server() -> str | None:
     if _server and _server.poll() is None:
         return None
     if not LOCAL_BIN.exists():
-        return "The local CertStream server is not installed. Run ./ti.sh certstream once, or enter another server address."
+        return "The local CertStream server is not installed. Run ./threatsieve.sh certstream once, or enter another server address."
     LOCAL_DIR.mkdir(parents=True, exist_ok=True)
     cfg = LOCAL_DIR / "config.yaml"
     cfg.write_text(LOCAL_CONFIG)
@@ -132,7 +132,7 @@ def shared_hosting() -> set[str]:
     """Public Suffix List private section: suffixes where anyone can get a subdomain (github.io, pages.dev…)."""
     global _SHARED
     if _SHARED is None:
-        p = config.ROOT / "ti" / "data" / "psl_private.txt"
+        p = config.ROOT / "threatsieve" / "data" / "psl_private.txt"
         try:
             _SHARED = {l.strip().lower() for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")}
         except OSError:
@@ -251,7 +251,7 @@ def recent(con, limit: int = 50) -> list[dict]:
            WHERE s.feed=? ORDER BY s.first_seen DESC LIMIT ?""", (FEED, limit))]
 
 
-if __name__ == "__main__":       # manual check: python -m ti.certwatch
+if __name__ == "__main__":       # manual check: python -m threatsieve.certwatch
     logging.basicConfig(level=logging.INFO)
     start()
     try:

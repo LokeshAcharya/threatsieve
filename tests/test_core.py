@@ -1,16 +1,16 @@
-"""Unit tests. Run with:  ./ti.sh test   (or  .venv/bin/python -m unittest discover -s tests -v)
+"""Unit tests. Run with:  ./threatsieve.sh test   (or  .venv/bin/python -m unittest discover -s tests -v)
 
-They use a throw-away data folder (TI_VAR) and never touch var/ or the network.
+They use a throw-away data folder (THREATSIEVE_VAR) and never touch var/ or the network.
 """
 import json
 import os
 import tempfile
 import unittest
 
-_TMP = tempfile.TemporaryDirectory(prefix="ti-test-")
-os.environ["TI_VAR"] = _TMP.name
+_TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
+os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from ti import collectors, config, db, exports, ioc, scoring, store  # noqa: E402
+from threatsieve import collectors, config, db, exports, ioc, scoring, store  # noqa: E402
 
 assert str(config.VAR) == _TMP.name, "tests must not run against the real var/ folder"
 db.init()
@@ -215,7 +215,7 @@ class ReportTests(unittest.TestCase):
             "blog.example-vendor.com\n")
 
     def test_extraction_rules(self):
-        got = set(__import__("ti.reports", fromlist=["x"]).extract_iocs(self.TEXT, "blog.example-vendor.com", lambda h: False))
+        got = set(__import__("threatsieve.reports", fromlist=["x"]).extract_iocs(self.TEXT, "blog.example-vendor.com", lambda h: False))
         for want in [("cve", "CVE-2024-3400"), ("domain", "update-cdn.example.com"),
                      ("url", "http://45.9.148.10/gate.php"), ("ip", "45.9.148.11"), ("domain", "bad-c2.top"),
                      ("sha256", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]:
@@ -226,11 +226,11 @@ class ReportTests(unittest.TestCase):
         self.assertFalse(any(v.startswith("2026dashboards") for _, v in got), "glued table cells: not a real TLD")
 
     def test_attack_ids(self):
-        from ti import reports
+        from threatsieve import reports
         self.assertEqual(reports.attack_ids(self.TEXT), ["T1059.001", "T1105"])
 
     def test_attack_stix_parser(self):
-        from ti import reports
+        from threatsieve import reports
         objs = [{"type": "x-mitre-collection", "x_mitre_version": "20.1"}]
         for n in range(120):
             objs.append({"type": "attack-pattern", "name": f"Tech {n}", "external_references": [
@@ -255,7 +255,7 @@ class ReportTests(unittest.TestCase):
 
 class CertWatchTests(unittest.TestCase):
     def test_message_formats_and_matching(self):
-        from ti import certwatch
+        from threatsieve import certwatch
         self.assertEqual(certwatch.domains_in({"message_type": "dns_entries", "data": ["*.a-brand.example"]}),
                          ["a-brand.example"])
         self.assertEqual(certwatch.domains_in({"message_type": "certificate_update",
@@ -271,7 +271,7 @@ class ProviderRuleTests(unittest.TestCase):
     """Rules taken from provider docs (checked 2026-12-21)."""
 
     def test_threatfox_exact_match(self):
-        from ti import enrich
+        from threatsieve import enrich
         sent = {}
 
         class FakeClient:
@@ -287,24 +287,24 @@ class ProviderRuleTests(unittest.TestCase):
         self.assertIs(sent.get("exact_match"), True, "ThreatFox search_ioc defaults to wildcard search")
 
     def test_otx_whitelisted_is_not_scored(self):
-        from ti import enrich
+        from threatsieve import enrich
         data = {"pulse_info": {"count": 50}, "validation": [{"source": "whitelist", "message": "Whitelisted domain"}]}
         self.assertIsNone(enrich._contribution(enrich.BY_ID["otx"], data, "ok"))
         self.assertIsNotNone(enrich._contribution(enrich.BY_ID["otx"], {"pulse_info": {"count": 5}}, "ok"))
 
     def test_otx_hostname_section(self):
-        from ti import enrich
+        from threatsieve import enrich
         self.assertFalse(enrich._is_hostname("example.com"))
         self.assertFalse(enrich._is_hostname("bbc.co.uk"))
         self.assertTrue(enrich._is_hostname("mail.google.com"))
 
     def test_greynoise_limits_depend_on_key(self):
-        from ti import enrich
+        from threatsieve import enrich
         config.save_settings({**config.load_settings(), "keys": {k: "" for k in config.PROVIDERS}})
         self.assertEqual(enrich._limits(enrich.BY_ID["greynoise"]), (10, "day"))
 
     def test_virustotal_burst_limit(self):
-        from ti import enrich
+        from threatsieve import enrich
         p = enrich.BY_ID["virustotal"]
         enrich._recent.pop(p.id, None)
         self.assertEqual([enrich._burst_wait(p) for _ in range(4)], [0, 0, 0, 0])

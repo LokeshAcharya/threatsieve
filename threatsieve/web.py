@@ -19,7 +19,7 @@ from . import __version__, aggregator, cases, config, db, enrich, exports, graph
 from .feeds import CATEGORY_LABELS, FEEDS, FEEDS_BY_ID
 
 HERE = Path(__file__).parent
-app = FastAPI(title="ti-local", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="threatsieve", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 STARTED = time.time()
@@ -74,10 +74,10 @@ def health_check():
 
 @app.post("/shutdown")
 def shutdown():
-    # Respond first, then stop; ti.sh notices the app exited and stops IntelMQ and Valkey.
+    # Respond first, then stop; threatsieve.sh notices the app exited and stops IntelMQ and Valkey.
     threading.Timer(0.8, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
     return HTMLResponse('<div class="shutdown">Shutting down… all services are stopping. '
-                        'You can close this tab. Run <code>./ti.sh</code> to start again.</div>')
+                        'You can close this tab. Run <code>./threatsieve.sh</code> to start again.</div>')
 
 
 # ---------- dashboard ----------
@@ -493,7 +493,7 @@ def export(fmt: str, min_score: int = 70, types: str = "ip,cidr,domain,url", day
     body = exports.render(fmt, exports.select(min_score=max(0, min(100, min_score)), types=tl, current_days=days))
     ext = {"txt": "txt", "nft": "nft", "ipset": "ipset", "hosts": "txt", "csv": "csv", "stix": "json"}[fmt]
     return Response(body, media_type=exports.FORMATS[fmt][1],
-                    headers={"Content-Disposition": f'inline; filename="ti-blocklist.{ext}"'})
+                    headers={"Content-Disposition": f'inline; filename="threatsieve-blocklist.{ext}"'})
 
 
 # ---------- notes ----------
@@ -625,7 +625,7 @@ def case_export(cid: int, fmt: str):
     if fmt == "misp":
         ev = misp.event(f"case|{c['uuid']}", c["title"], time.strftime("%Y-%m-%d", time.gmtime(c["created"])),
                         rows, tlp=c["tlp"], threat_level=2, analysis=2 if c["status"] != "open" else 1,
-                        extra_tags=[f'ti-local:case-status="{cases.STATUSES[c["status"]]}"'],
+                        extra_tags=[f'threatsieve:case-status="{cases.STATUSES[c["status"]]}"'],
                         comments={(r["type"], r["value"]): r["comment"] for r in rows if r["comment"]})
         ev["Event"]["uuid"] = c["uuid"]
         return Response(json.dumps(ev, ensure_ascii=False, indent=1), media_type="application/json",

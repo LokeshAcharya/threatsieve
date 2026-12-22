@@ -1,4 +1,4 @@
-"""Generate IntelMQ's runtime.yaml from ti/feeds.py and prepare its folders (no root needed).
+"""Generate IntelMQ's runtime.yaml from threatsieve/feeds.py and prepare its folders (no root needed).
 
 IntelMQ facts this relies on (IntelMQ 3.5.0 source):
 - INTELMQ_ROOT_DIR moves etc/, var/log, var/run, var/lib under that folder.
@@ -23,7 +23,7 @@ from .feeds import FEEDS, PARSERS
 ETC = config.INTELMQ_ROOT / "etc"
 RUNTIME = ETC / "runtime.yaml"
 OUTPUT_BOT = "sqlite-output"
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) ti-local/0.1"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 
 
 def env() -> dict:
