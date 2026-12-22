@@ -1,0 +1,88 @@
+# ti-local
+
+A threat-intelligence workbench that runs on one Linux machine, with no Docker and no cloud account.
+It collects 33 free feeds, scores every IP, domain, URL, hash and CVE it sees, and tells you **why** it
+reached each verdict. You can look things up, collect them into cases, and export blocklists for your
+firewall, Pi-hole or MISP.
+
+```
+./ti.sh          # installs on first run, starts everything, opens the GUI at http://127.0.0.1:8800
+```
+
+![Overview](docs/screenshots/overview.png)
+
+## What it does
+
+| | |
+|---|---|
+| **Collect** | 33 free sources: 16 through [IntelMQ](https://github.com/certtools/intelmq) bots, plus built-in collectors for IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, the CIRCL OSINT MISP feed and 8 security-research blogs. Five more feeds (abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
+| **Score** | Each source has a weight and a freshness half-life. Sources combine with noisy-OR, so a second listing adds less than the first. Top-100k sites (Tranco, Umbrella) and your own allowlist are capped. The indicator page shows each source's contribution. |
+| **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 11 lookup services, quota-aware and cached. |
+| **Cases** | Group the indicators of one investigation, paste whole reports to extract IOCs (defanged ones too), keep a timeline of notes, and close a case with a resolution. Export as CSV, STIX 2.1 or a MISP event. |
+| **Threat reports** | New articles from Check Point, Microsoft, Securelist, Proofpoint, The DFIR Report, Unit 42, ESET and SANS ISC. It extracts IOCs and MITRE ATT&CK techniques, skips reference links and known benign hashes ([MISP warninglists](https://github.com/MISP/misp-warninglists)), and lists CVEs separately. |
+| **Watch** | A watchlist for your own IPs and domains, plus an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
+| **Export** | nftables, ipset, hosts/Pi-hole, plain list, CSV, STIX 2.1, and a **MISP feed** that a MISP instance can subscribe to. |
+
+![Indicator page, dark theme](docs/screenshots/indicator-dark.png)
+
+## How it compares
+
+| | ti-local | IntelOwl | OpenCTI | MISP |
+|---|---|---|---|---|
+| Install | one bash script, no Docker | Docker Compose | Docker, Elasticsearch | full web stack |
+| RAM | ~1.6 GB in use (measured, 29 processes) | 4 GB basic, 16 GB heavy use | 8 GB core + 8 GB Elasticsearch | 4 GB, 8 GB recommended |
+| Collects feeds by itself | yes (33) | no (analyzes on demand) | via connectors | yes |
+| Explains each verdict | yes, per source | per analyzer report | no single score | no |
+| Built for | one analyst or small team | IOC enrichment at scale | a knowledge graph | sharing between organisations |
+
+Sources for the other tools: [IntelOwl installation](https://intelowlproject.github.io/docs/IntelOwl/installation),
+[OpenCTI deployment](https://docs.opencti.io/latest/deployment/overview/),
+[MISP performance tuning](https://misp-project.org/misp-performance-tuning/),
+[misp-docker requirements](https://jisccti.github.io/misp-docker/requirements).
+
+It is not a replacement for those platforms. It speaks their formats (STIX 2.1, MISP feed and event JSON),
+so it can feed them.
+
+## Verified, not assumed
+
+- **MISP feed:** served files are checked with PyMISP 3.0. PyMISP's own `feed_meta_generator`
+  reproduces the served `manifest.json` and `hashes.csv` exactly. Every event round-trips through
+  `MISPEvent.to_feed()` unchanged, and all attribute types and categories are valid per `describeTypes.json`.
+- **STIX 2.1** passes `stix2-validator --strict`.
+- **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
+- **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
+- **Tests:** 42 offline unit tests (`./ti.sh test`).
+
+***REMOVED***
+
+## Commands
+
+```
+./ti.sh              start everything and open the GUI (Ctrl+C stops it)
+./ti.sh --background start without a terminal;  ./ti.sh stop  to stop
+./ti.sh status       what is running
+./ti.sh lookup X     look up an indicator from the terminal
+./ti.sh update       fetch all feeds now
+./ti.sh certstream   install the local CertStream server (optional)
+./ti.sh desktop      add it to your applications menu
+./ti.sh test         run the unit tests
+```
+
+Keyboard: `/` search · `g o` overview · `g i` indicators · `g c` cases · `g r` reports · `?` all shortcuts.
+
+## Stack
+
+Python 3.13 · FastAPI · Jinja2 · htmx · SQLite (WAL) · IntelMQ 3.5 · Valkey. Fonts: IBM Plex (OFL).
+Colours: Radix Colors.
+Everything listens on 127.0.0.1 only. API keys stay in `var/settings.json` (mode 600) and are never logged.
+
+## Data and licences
+
+Feed data is downloaded to `var/` on your machine and is not part of this repository. Several providers
+forbid redistribution (for example Spamhaus), so the blocklist exports are meant for your own network.
+IntelMQ (AGPL-3.0) runs as a separate program. Bundled reference data: MISP warninglists (CC0 1.0), the
+Public Suffix List private section (MPL 2.0), and the IANA TLD list.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
