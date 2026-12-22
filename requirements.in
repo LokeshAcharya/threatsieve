@@ -1,0 +1,8 @@
+intelmq==3.5.0
+setuptools<82
+fastapi
+uvicorn
+jinja2
+httpx
+python-multipart
+websockets
