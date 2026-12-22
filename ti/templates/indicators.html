@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "macros.html" import verdict, scorebar, ilink, tags %}
+{% block title %}Indicators{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Indicators</h1><p>{{ num(total) }} match{{ 'es' if total != 1 }}. Every row merges all feeds that list the value.</p></div>
+  <a class="btn" href="/exports">Export…</a></div>
+<form class="filters" method="get">
+  <input type="text" name="q" value="{{ params.q }}" placeholder="Contains…" aria-label="Contains">
+  <select name="type" aria-label="Type"><option value="">All types</option>{% for t in ['ip','cidr','domain','url','asn','md5','sha1','sha256'] %}<option value="{{ t }}" {{ 'selected' if params.type == t }}>{{ type_labels[t] }}</option>{% endfor %}</select>
+  <select name="verdict" aria-label="Verdict"><option value="">All verdicts</option>{% for v in verdict_order %}<option value="{{ v }}" {{ 'selected' if params.verdict == v }}>{{ verdict_labels[v] }}</option>{% endfor %}</select>
+  <select name="feed" aria-label="Feed"><option value="">All feeds</option>{% for f in feeds if f.category not in ('allowlist','reference','kev') %}<option value="{{ f.id }}" {{ 'selected' if params.feed == f.id }}>{{ f.name }}</option>{% endfor %}</select>
+  <select name="sort" aria-label="Sort"><option value="score" {{ 'selected' if params.sort == 'score' }}>Highest score</option><option value="new" {{ 'selected' if params.sort == 'new' }}>Newest</option><option value="seen" {{ 'selected' if params.sort == 'seen' }}>Recently seen</option><option value="value" {{ 'selected' if params.sort == 'value' }}>A–Z</option></select>
+  <input type="hidden" name="current" value="0">
+  <label class="switch"><input type="checkbox" name="current" value="1" {{ 'checked' if params.current }}> Active (3 days)</label>
+  <button class="btn primary">Apply</button>
+  {% if params.q or params.type or params.verdict or params.feed %}<a class="btn" href="/indicators">Clear</a>{% endif %}
+</form>
+<div class="tablewrap"><table>
+  <thead><tr><th>Indicator</th><th>Verdict</th><th>Score</th><th>Tags</th><th class="right">Feeds</th><th class="right">First seen</th><th class="right">Last seen</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td class="val"><span class="typechip">{{ r.type }}</span> {{ ilink(r.type, r.value) }}</td>
+    <td>{{ verdict(r.verdict) }}</td><td>{{ scorebar(r.score, r.verdict) }}</td>
+    <td>{{ tags(r.tags|fromjson, 3) }}</td><td class="right">{{ r.nfeeds }}</td>
+    <td class="right muted nowrap">{{ utc(r.first_seen)[:10] }}</td><td class="right muted nowrap">{{ ago(r.last_seen) }}</td></tr>
+  {% else %}<tr><td colspan="7"><div class="empty"><b>Nothing matches these filters</b>Clear a filter or untick “Active” to include older indicators.</div></td></tr>{% endfor %}</tbody>
+</table></div>
+{% if pages > 1 %}
+{% set qs = 'q=' ~ (params.q|urlencode) ~ '&type=' ~ params.type ~ '&verdict=' ~ params.verdict ~ '&feed=' ~ params.feed ~ '&sort=' ~ params.sort ~ '&current=' ~ params.current %}
+<div class="pager"><span class="muted small">Page {{ page_no }} of {{ num(pages) }}</span>
+  {% if page_no > 1 %}<a class="btn sm" href="?{{ qs }}&page_no={{ page_no - 1 }}">Previous</a>{% endif %}
+  {% if page_no < pages %}<a class="btn sm" href="?{{ qs }}&page_no={{ page_no + 1 }}">Next</a>{% endif %}</div>
+{% endif %}
+{% endblock %}

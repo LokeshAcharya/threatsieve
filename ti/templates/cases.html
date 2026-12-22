@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}Cases{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Cases</h1>
+  <p>Group the indicators of one investigation, keep notes as you go, and export the set for a report, a firewall or MISP.</p></div>
+  <span class="seg"><a href="/cases" class="{{ 'on' if not status }}">All</a>{% for k, l in statuses.items() %}<a href="/cases?status={{ k }}" class="{{ 'on' if status == k }}">{{ l }}{% if counts.get(k) %} <span class="faint">{{ counts[k] }}</span>{% endif %}</a>{% endfor %}</span>
+</div>
+
+<div class="grid g3">
+  <section class="span2">
+  {% if rows %}
+  <div class="tablewrap"><table>
+    <thead><tr><th>Case</th><th>Status</th><th class="right">Indicators</th><th class="right">Malicious</th><th class="right">Notes</th><th class="right">Updated</th></tr></thead>
+    <tbody>{% for c in rows %}<tr>
+      <td><a href="/cases/{{ c.id }}" style="color:var(--ink);font-weight:500">{{ c.title }}</a>
+        {% if c.summary %}<div class="small muted">{{ c.summary|truncate(100, True) }}</div>{% endif %}</td>
+      <td><span class="pill {{ 'c-warn' if c.status == 'open' else ('c-ok' if c.status == 'resolved' else 'c-neutral') }}">{{ statuses[c.status] }}</span></td>
+      <td class="right mono">{{ c.n_items }}</td>
+      <td class="right mono">{% if c.n_mal %}<span style="color:var(--mal)">{{ c.n_mal }}</span>{% else %}<span class="faint">0</span>{% endif %}</td>
+      <td class="right mono">{{ c.n_notes }}</td>
+      <td class="right small muted nowrap">{{ ago(c.updated) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="panel empty"><b>{{ 'No ' ~ statuses[status]|lower ~ ' cases.' if status else 'No cases yet.' }}</b>
+    Start one here, or open any indicator and use <b>Add to case</b>.</div>
+  {% endif %}
+  </section>
+
+  <form class="panel" method="post" action="/cases">
+    <h2 style="margin-bottom:10px">New case</h2>
+    <label for="ct">Title</label>
+    <input id="ct" type="text" name="title" required placeholder="e.g. Phishing wave against finance, Dec 2026" style="width:100%;margin:4px 0 10px">
+    <label for="cs">Summary <span class="faint" style="font-weight:400">(optional)</span></label>
+    <textarea id="cs" name="summary" rows="2" style="font-family:var(--sans);font-size:13px;margin:4px 0 10px"></textarea>
+    <label for="ci">Indicators <span class="faint" style="font-weight:400">(optional: paste values, logs or a whole report)</span></label>
+    <textarea id="ci" name="items" rows="5" placeholder="185.220.101.4&#10;hxxps://login-micros0ft[.]com/x&#10;…" style="margin:4px 0 10px"></textarea>
+    <div class="row"><label for="tlp" class="small">TLP</label>
+      <select id="tlp" name="tlp">{% for t in ['clear','green','amber','amber+strict','red'] %}<option value="{{ t }}" {{ 'selected' if t == 'amber' }}>{{ t|upper }}</option>{% endfor %}</select>
+      <span class="spacer"></span><button class="btn primary">Create case</button></div>
+  </form>
+</div>
+{% endblock %}

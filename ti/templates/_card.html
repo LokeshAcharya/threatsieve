@@ -1,0 +1,32 @@
+{% from "macros.html" import icon %}
+{% set p = c.provider %}
+<div class="lk" id="card-{{ p.id }}">
+  <div class="name">{{ p.label }}{% if c.fetched_at %}<small>{{ ago(c.fetched_at) }}</small>{% endif %}</div>
+  <div class="st">
+    {% if c.state == 'ok' and c.verdict %}<span class="pill dot c-{{ c.verdict[0] }}">{{ c.verdict[1] }}</span>
+    {% elif c.state == 'ok' %}<span class="pill c-neutral">result</span>
+    {% elif c.state == 'notfound' %}<span class="pill c-neutral">no record</span>
+    {% elif c.state == 'nokey' %}<span class="pill c-neutral">needs key</span>
+    {% elif c.state == 'quota' %}<span class="pill c-warn">quota used</span>
+    {% else %}<span class="pill c-bad">error</span>{% endif %}
+  </div>
+  <div class="sum">
+  {% if c.state == 'ok' %}
+    {% if c.fields %}<dl class="kv">{% for k, v in c.fields %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
+    {% for title, items in c.lists %}{% if items %}
+      <details><summary>{{ title }} ({{ items|length }})</summary><ul>{% for i in items %}<li>{{ i }}</li>{% endfor %}</ul></details>
+    {% endif %}{% endfor %}
+    {% if not c.fields and not c.lists|selectattr(1)|list %}<span class="muted">Nothing notable reported.</span>{% endif %}
+  {% elif c.state == 'notfound' %}<span class="muted">{{ p.label }} has no record of this indicator.</span>
+  {% elif c.state == 'nokey' %}<span class="muted">Add a free key in Settings to use {{ p.label }}.</span>
+  {% elif c.state == 'quota' %}<span class="muted">The free quota for this {{ qperiod(p) }} is used up.</span>
+  {% else %}<span style="color:var(--mal)">{{ c.error or 'The lookup failed.' }}</span>{% endif %}
+  </div>
+  <div class="acts">
+    {% if c.link %}<a href="{{ c.link }}" target="_blank" rel="noopener">Open ↗</a>{% endif %}
+    {% if c.state != 'nokey' %}
+    <button class="btn sm ghost" title="Refresh ({{ left }} left this {{ qperiod(p) }})" aria-label="Refresh" hx-post="/enrich/{{ p.id }}/{{ type_ }}/{{ value|urlencode }}" hx-target="#card-{{ p.id }}" hx-swap="outerHTML">
+      <span class="when-idle">{{ icon("refresh") }}</span><span class="when-busy">…</span></button>
+    {% else %}<a class="btn sm" href="/settings#keys">Add key</a>{% endif %}
+  </div>
+</div>

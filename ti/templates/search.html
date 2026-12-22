@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "macros.html" import verdict, scorebar, ilink %}
+{% block title %}Search{% endblock %}
+{% block content %}
+{% if mode == 'bulk' %}
+{% set bad = rows|selectattr('verdict','in',['malicious','suspicious'])|list %}
+<div class="head"><div><h1>{{ rows|length }} indicators found in your text</h1>
+  <p>{{ bad|length }} flagged as malicious or suspicious. Click any value for the full picture.</p></div>
+  <button class="btn" data-copy="{% for r in bad %}{{ r.value }}
+{% endfor %}">Copy flagged ({{ bad|length }})</button></div>
+<div class="tablewrap"><table>
+  <thead><tr><th>Type</th><th>Indicator</th><th>Verdict</th><th>Score</th><th>Sources / notes</th></tr></thead>
+  <tbody>{% for r in rows|sort(attribute='score', reverse=True) %}<tr>
+    <td><span class="typechip">{{ r.type }}</span></td>
+    <td class="val">{{ ilink(r.type, r.value) }}</td>
+    <td>{{ verdict(r.verdict) }}</td><td>{{ scorebar(r.score, r.verdict) }}</td>
+    <td class="small">{% for f in r.feeds[:4] %}<span class="tag">{{ feed_label(f) }}</span>{% endfor %}{% if r.feeds|length > 4 %}<span class="tag">+{{ r.feeds|length - 4 }}</span>{% endif %}
+      {% if r.extra %}<span class="muted">{{ r.extra }}</span>{% endif %}{% if not r.feeds and not r.extra %}<span class="faint">not in your feeds</span>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="5"><div class="empty"><b>No indicators recognised</b>Paste IPs, domains, URLs, hashes or CVEs (defanged values like hxxp://evil[.]com work too).</div></td></tr>{% endfor %}</tbody>
+</table></div>
+<details class="panel" style="margin-top:16px"><summary class="muted">Edit the text and check again</summary>
+  <form method="post" action="/search" style="margin-top:10px"><textarea name="q" rows="8">{{ q }}</textarea>
+  <div class="row" style="margin-top:10px"><button class="btn primary">Check again</button></div></form></details>
+{% else %}
+<div class="head"><div><h1>Results for “{{ q }}”</h1><p>Not a single indicator, so this searched stored values containing that text.</p></div></div>
+{% if rows %}
+<div class="tablewrap"><table><thead><tr><th>Type</th><th>Indicator</th><th>Verdict</th><th>Score</th><th class="right">Last seen</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td><span class="typechip">{{ r.type }}</span></td><td class="val">{{ ilink(r.type, r.value) }}</td>
+<td>{{ verdict(r.verdict) }}</td><td>{{ scorebar(r.score, r.verdict) }}</td><td class="right muted">{{ ago(r.last_seen) }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="panel empty"><b>No stored indicator contains “{{ q }}”.</b>Try a full IP, domain, URL, hash, CVE ID or ASN, or paste a report below.</div>{% endif %}
+<form class="panel" method="post" action="/search" style="margin-top:16px"><h2 style="margin-bottom:8px">Check a block of text</h2>
+  <textarea name="q" rows="6" placeholder="Paste an email, report, log lines or a list of IOCs…"></textarea>
+  <div class="row" style="margin-top:10px"><button class="btn primary">Extract and check</button></div></form>
+{% endif %}
+{% endblock %}

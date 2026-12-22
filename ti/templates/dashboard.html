@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "macros.html" import verdict, scorebar, ilink, tags, icon %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+{% set mal = d.verdicts.get('malicious', 0) %}
+{% set sus = d.verdicts.get('suspicious', 0) %}
+{% set plural = {'ip': 'IP addresses', 'url': 'URLs', 'domain': 'domains', 'cidr': 'networks', 'asn': 'ASNs', 'md5': 'MD5', 'sha1': 'SHA-1', 'sha256': 'SHA-256', 'cve': 'CVEs', 'email': 'e-mails'} %}
+
+<div class="head">
+  <div><h1>Overview</h1>
+    <p>{% if d.total %}{{ num(d.total) }} indicators active in the last 3 days, from {{ enabled }} feeds.{% else %}Collecting the first threat data. This takes a few minutes after the first start.{% endif %}</p></div>
+  <div class="examples"><span>Try</span>
+    {% for r in d.new_mal[:2] %}<a href="{{ ind_url(r.type, r.value) }}">{{ r.value|truncate(32, True) }}</a>{% endfor %}
+    {% if d.kev %}<a href="{{ ind_url('cve', d.kev[0].cve) }}">{{ d.kev[0].cve }}</a>{% endif %}
+    <a href="{{ ind_url('asn', 'AS13335') }}">AS13335</a>
+  </div>
+</div>
+
+{% if watch %}
+<div class="notice bad toast">{{ icon('eye') }}<div><b>Watchlist hit.</b>
+  {% for m in watch %}<a class="mono" href="{{ ind_url(m.w.type, m.w.value) }}">{{ m.w.value }}</a> ({{ m.hits|length }}){{ ', ' if not loop.last }}{% endfor %}
+  · <a href="/watchlist">Review</a></div></div>
+{% endif %}
+{% if pending > 50000 %}
+<div class="notice warn toast">{{ num(pending) }} new events from IntelMQ are still being merged; the numbers will rise for a minute or two.</div>
+{% endif %}
+
+<section class="stats" aria-label="Summary">
+  <div><div class="label">Malicious</div><div class="val bad">{{ num(mal) }}</div><div class="sub">score 70 or more</div></div>
+  <div><div class="label">Suspicious</div><div class="val">{{ num(sus) }}</div><div class="sub">score 40–69</div></div>
+  <div><div class="label">New in 24 h</div><div class="val">{{ num(d.new24) }}</div><div class="sub">first seen since yesterday</div></div>
+  <div><div class="label">Feeds working</div><div class="val {{ 'good' if healthy == enabled else 'warn' }}">{{ healthy }}<span class="faint" style="font-size:16px">/{{ enabled }}</span></div>
+    <div class="sub">{% if problems %}<a href="/feeds">{{ problems|length }} need{{ 's' if problems|length == 1 }} attention</a>{% else %}all on schedule{% endif %}{% if waiting %} · <a href="/settings#keys">{{ waiting }} need a key</a>{% endif %}</div></div>
+</section>
+
+<div class="grid g3" style="margin-top:16px">
+  <section class="panel flush span2">
+    <div class="panel-head"><h2>New high-risk indicators · last 24 h</h2><a href="/indicators?sort=new">All new</a></div>
+    {% if d.new_mal %}
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Indicator</th><th>Verdict</th><th>Score</th><th>Reported as</th><th class="right">First seen</th></tr></thead>
+      <tbody>{% for r in d.new_mal %}<tr>
+        <td class="val"><span class="typechip">{{ r.type }}</span> {{ ilink(r.type, r.value) }}</td>
+        <td>{{ verdict(r.verdict) }}</td><td>{{ scorebar(r.score, r.verdict) }}</td>
+        <td>{{ tags(r.tags|fromjson, 2) }}</td><td class="right muted nowrap small">{{ ago(r.first_seen) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty"><b>Nothing new in the last 24 hours</b>New indicators appear here as feeds update.</div>{% endif %}
+  </section>
+
+  <div class="stack">
+    {% if problems %}
+    <section class="panel">
+      <div class="panel-head"><h2>Feeds needing attention</h2><a href="/feeds">Feeds</a></div>
+      {% for r in problems[:6] %}<div style="padding:6px 0;border-top:1px solid var(--line)">
+        <div class="row" style="gap:8px"><span class="pill dot h-{{ r.status }}">{{ r.status }}</span><b class="small">{{ r.feed.name }}</b></div>
+        <div class="small muted" style="margin-top:2px">{{ r.message|truncate(90, True) }}</div></div>{% endfor %}
+    </section>
+    {% endif %}
+    <section class="panel">
+      <div class="panel-head"><h2>Latest exploited CVEs</h2><a href="/kev">All {{ num(d.kev_total) }}</a></div>
+      {% for k in d.kev[:6] %}
+      <div style="padding:7px 0;border-top:1px solid var(--line)">
+        <div class="row" style="gap:8px"><a class="mono small" href="{{ ind_url('cve', k.cve) }}">{{ k.cve }}</a>
+          {% if k.ransomware == 'Known' %}<span class="pill v-malicious">ransomware</span>{% endif %}<span class="spacer"></span><span class="small faint mono">{{ k.date_added }}</span></div>
+        <div class="small muted">{{ k.vendor }} {{ k.product }}</div>
+      </div>
+      {% else %}<div class="empty"><b>KEV catalog not loaded yet</b></div>{% endfor %}
+    </section>
+  </div>
+</div>
+
+<div class="grid g3" style="margin-top:16px">
+  <section class="panel span2">
+    <div class="panel-head"><h2>Active indicators by verdict</h2><a href="/indicators">Browse</a></div>
+    {% set tot = d.verdicts.values()|sum or 1 %}
+    <div class="stackbar">{% for v in verdict_order %}{% set n = d.verdicts.get(v, 0) %}{% if n %}<i class="v-{{ v }}" style="width:{{ 100 * n / tot }}%" title="{{ verdict_labels[v] }}: {{ num(n) }}"></i>{% endif %}{% endfor %}</div>
+    <div class="legend">{% for v in verdict_order %}{% set n = d.verdicts.get(v, 0) %}{% if n %}<span class="v-{{ v }}"><a href="/indicators?verdict={{ v }}">{{ verdict_labels[v] }}</a><b>{{ num(n) }}</b></span>{% endif %}{% endfor %}</div>
+    <p class="small muted" style="margin-top:10px">{% for t, n in d.types|dictsort(by='value', reverse=true) %}{{ num(n) }} {{ plural.get(t, t) }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+    <h3 style="margin:18px 0 10px">What the feeds report</h3>
+    {% set top = (d.cats[0][1] if d.cats else 1) %}
+    <div class="bars">
+      {% for c, n in d.cats[:9] %}
+      <div class="b"><span>{{ cat_labels.get(c, c) }}</span><div class="track"><i style="width:{{ [100 * n / top, 0.6]|max }}%"></i></div><span class="n">{{ num(n) }}</span></div>
+      {% else %}<div class="empty"><b>No sightings yet</b>Feeds are being downloaded.</div>{% endfor %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Networks behind malicious IPs</h2></div>
+    {% if d.top_asn %}
+    {% set top = d.top_asn[0][1] %}
+    <div class="bars">
+      {% for (asn, name, cc), n in d.top_asn %}
+      <div class="b" style="grid-template-columns:minmax(0,1fr) 60px 36px"><a class="small" style="color:var(--ink2)" href="{{ ind_url('asn', 'AS' ~ asn) }}" title="AS{{ asn }} {{ name }}"><span class="mono faint">{{ cc or '··' }}</span> {{ (name or ('AS' ~ asn))|truncate(28, True) }}</a>
+        <div class="track"><i style="width:{{ 100 * n / top }}%;--c:var(--mal-solid)"></i></div><span class="n">{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    <p class="small faint" style="margin-top:10px">Top {{ num(d.sample_size) }} malicious IPs, by owner (offline iptoasn.com data). Cloud and scanner networks rank high because they host many short-lived attackers.</p>
+    {% else %}<div class="empty"><b>No ASN data yet</b>The IP-to-ASN table downloads on first start.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

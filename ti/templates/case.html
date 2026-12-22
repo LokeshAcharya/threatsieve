@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "macros.html" import verdict as vpill, scorebar, tags as taglist, icon %}
+{% block title %}{{ c.title|truncate(40, True) }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <div class="eyebrow">Case {{ c.id }} · TLP:{{ c.tlp|upper }} · opened {{ utc(c.created)[:10] }}</div>
+    <h1>{{ c.title }}</h1>
+    {% if c.summary %}<p style="white-space:pre-line">{{ c.summary }}</p>{% endif %}
+  </div>
+  <div class="row" style="gap:6px">
+    <span class="pill {{ 'c-warn' if c.status == 'open' else ('c-ok' if c.status == 'resolved' else 'c-neutral') }}">{{ statuses[c.status] }}</span>
+    <details class="menu right-menu">
+      <summary class="btn sm">{{ icon('export') }}Export</summary>
+      <div class="menu-body">
+        <a class="menu-item" href="/cases/{{ c.id }}/export/csv">CSV <span class="faint">spreadsheet</span></a>
+        <a class="menu-item" href="/cases/{{ c.id }}/export/stix">STIX 2.1 <span class="faint">OpenCTI, MISP</span></a>
+        <a class="menu-item" href="/cases/{{ c.id }}/export/misp">MISP event <span class="faint">import as JSON</span></a>
+        <a class="menu-item" href="/cases/{{ c.id }}/export/txt">Plain list <span class="faint">one per line</span></a>
+      </div>
+    </details>
+    <details class="menu right-menu">
+      <summary class="btn sm">Edit</summary>
+      <div class="menu-body" style="width:320px">
+        <form method="post" action="/cases/{{ c.id }}/edit">
+          <label class="small">Title</label><input type="text" name="title" value="{{ c.title }}" style="width:100%;margin-bottom:6px">
+          <label class="small">Summary</label><textarea name="summary" rows="3" style="font-family:var(--sans);font-size:13px">{{ c.summary }}</textarea>
+          <div class="row" style="margin-top:6px"><label class="small">TLP</label><select name="tlp">{% for t in tlps %}<option value="{{ t }}" {{ 'selected' if t == c.tlp }}>{{ t|upper }}</option>{% endfor %}</select>
+            <span class="spacer"></span><button class="btn sm primary">Save</button></div>
+        </form>
+        <hr>
+        <form method="post" action="/cases/{{ c.id }}/delete" onsubmit="return confirm('Delete this case and its notes? Indicators stay in the database.')">
+          <button class="btn sm danger" style="width:100%">Delete case</button></form>
+      </div>
+    </details>
+  </div>
+</div>
+{% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
+
+<section class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+  <div><div class="label">Indicators</div><div class="val">{{ items|length }}</div></div>
+  <div><div class="label">Malicious</div><div class="val {{ 'bad' if counts.get('malicious') }}">{{ counts.get('malicious', 0) }}</div></div>
+  <div><div class="label">Suspicious</div><div class="val">{{ counts.get('suspicious', 0) }}</div></div>
+  <div><div class="label">Not in any feed</div><div class="val">{{ counts.get('not in feeds', 0) }}</div><div class="sub">check them with the lookups</div></div>
+</section>
+
+<div class="grid g3" style="margin-top:16px">
+  <section class="span2 stack">
+    <div class="panel flush">
+      <div class="panel-head"><h2>Indicators</h2><span class="small faint">verdicts are live: they update as feeds change</span></div>
+      {% if items %}
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Indicator</th><th>Verdict</th><th>Score</th><th>Reported as</th><th class="right">Added</th><th></th></tr></thead>
+        <tbody>{% for i in items %}<tr>
+          <td class="val"><span class="typechip">{{ i.type }}</span> <a class="mono" href="{{ ind_url(i.type, i.value) }}">{{ i.value }}</a>
+            {% if i.comment %}<div class="small muted" style="font-family:var(--sans)">{{ i.comment }}</div>{% endif %}</td>
+          <td>{% if i.verdict %}{{ vpill(i.verdict) }}{% else %}<span class="pill c-neutral">not in feeds</span>{% endif %}</td>
+          <td>{% if i.score is not none %}{{ scorebar(i.score, i.verdict) }}{% else %}<span class="faint">–</span>{% endif %}</td>
+          <td>{{ taglist(i.tags, 2) }}</td>
+          <td class="right small muted nowrap">{{ ago(i.added) }}</td>
+          <td class="right"><form class="inline" method="post" action="/cases/{{ c.id }}/items/remove"><input type="hidden" name="type_" value="{{ i.type }}"><input type="hidden" name="value" value="{{ i.value }}">
+            <button class="btn sm ghost" title="Remove from case" aria-label="Remove {{ i.value }}">×</button></form></td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% else %}<div class="empty"><b>No indicators yet</b>Paste values, log lines or a report on the right.</div>{% endif %}
+    </div>
+  </section>
+
+  <section class="stack">
+    <form class="panel" method="post" action="/cases/{{ c.id }}/items">
+      <h2 style="margin-bottom:8px">Add indicators</h2>
+      <textarea name="text" rows="4" placeholder="Values, log lines or a whole report: every IP, domain, URL, hash and CVE is extracted (defanged too)." aria-label="Text with indicators"></textarea>
+      <input type="text" name="comment" placeholder="Comment for these items (optional)" aria-label="Comment" style="width:100%;margin-top:6px;font-size:13px">
+      <div class="row" style="margin-top:8px"><span class="spacer"></span><button class="btn sm primary">Extract and add</button></div>
+    </form>
+
+    <div class="panel" id="timeline">
+      <h2 style="margin-bottom:8px">Timeline</h2>
+      <form method="post" action="/cases/{{ c.id }}/note">
+        <textarea name="text" rows="3" placeholder="Add a note: what you checked, what you found, what you decided." aria-label="New note" style="font-family:var(--sans);font-size:13px"></textarea>
+        <div class="row" style="margin-top:6px"><span class="spacer"></span><button class="btn sm">Add note</button></div>
+      </form>
+      <ol class="feed">
+        {% for e in events %}<li class="ev-{{ e.kind }}"><span class="small faint mono">{{ utc(e.ts)[:16] }}</span><div class="{{ 'note-text' if e.kind == 'note' else 'small muted' }}">{{ e.text }}</div></li>{% endfor %}
+      </ol>
+    </div>
+
+    <form class="panel" method="post" action="/cases/{{ c.id }}/status">
+      <h2 style="margin-bottom:8px">{{ 'Close case' if c.status == 'open' else 'Change status' }}</h2>
+      <div class="row" style="gap:6px">
+        <select name="status" aria-label="Status">{% for k, l in statuses.items() if k != c.status %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+        <input type="text" name="note" placeholder="Closing note (optional)" aria-label="Closing note" style="flex:1;font-size:13px">
+        <button class="btn sm">Set</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

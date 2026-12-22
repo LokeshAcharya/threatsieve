@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Exploited CVEs{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Known exploited vulnerabilities</h1>
+  <p>{{ num(total) }} CVEs that CISA confirms are exploited in the wild{% if st.source_date %} · catalog {{ st.source_date }}{% endif %}{% if st.last_ok %} · checked {{ ago(st.last_ok) }}{% endif %}. Patch these first.</p></div></div>
+<form class="filters" method="get">
+  <input type="text" name="q" value="{{ q }}" placeholder="CVE, vendor or product…" aria-label="Search KEV" style="min-width:260px">
+  <label class="switch"><input type="checkbox" name="ransomware" value="1" {{ 'checked' if ransomware }}> Used in ransomware</label>
+  <button class="btn primary">Filter</button>{% if q or ransomware %}<a class="btn" href="/kev">Clear</a>{% endif %}
+</form>
+<div class="tablewrap"><table>
+  <thead><tr><th>CVE</th><th>Vendor / product</th><th>Vulnerability</th><th>Added</th><th>Due</th><th></th></tr></thead>
+  <tbody>{% for k in rows %}<tr>
+    <td class="nowrap"><a class="mono" href="{{ ind_url('cve', k.cve) }}">{{ k.cve }}</a></td>
+    <td><b>{{ k.vendor }}</b><div class="small muted">{{ k.product }}</div></td>
+    <td class="small">{{ k.name }}</td>
+    <td class="nowrap small">{{ k.date_added }}</td><td class="nowrap small muted">{{ k.due_date }}</td>
+    <td>{% if k.ransomware == 'Known' %}<span class="pill v-malicious">Ransomware</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6"><div class="empty"><b>No CVEs match</b>{% if not total %}The catalog downloads on first start.{% endif %}</div></td></tr>{% endfor %}</tbody>
+</table></div>
+{% if rows|length == 300 %}<p class="small muted">Showing the 300 newest matches; refine the search to see others.</p>{% endif %}
+{% endblock %}

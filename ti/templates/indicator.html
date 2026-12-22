@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+{% from "macros.html" import verdict as vpill, scorebar, ilink, tags as taglist, icon %}
+{% block title %}{{ value|truncate(40, True) }}{% endblock %}
+{% block content %}
+<section class="ihead">
+  <div>
+    <div class="row" style="gap:6px"><span class="typechip">{{ type_labels.get(type_, type_) }}</span>
+      {% if watched %}<span class="pill v-scanner">{{ icon('eye') }} Watched</span>{% endif %}
+      {% if allow %}<span class="pill v-allowlisted">Top-{{ num(allow[0]) }} site · {{ allow[1]|capitalize }}</span>{% endif %}
+      {% if user_allow %}<span class="pill v-allowlisted">On your allowlist</span>{% endif %}
+      {% if 'tor' in tags %}<span class="pill v-context">Tor exit node</span>{% endif %}
+      {% if benign %}<span class="pill v-scanner">Benign scanner (GreyNoise)</span>{% endif %}
+    </div>
+    <div class="ivalue">{{ value }}</div>
+    <div class="row" style="gap:6px">
+      <button class="btn sm" data-copy="{{ value }}">{{ icon('copy') }}Copy</button>
+      {% if type_ in ('url','domain','ip') %}<button class="btn sm" data-copy="{{ defang(value) }}">Copy defanged</button>{% endif %}
+      {% if not watched %}
+      <form class="inline" method="post" action="/watchlist/add"><input type="hidden" name="value" value="{{ value }}"><input type="hidden" name="back" value="{{ ind_url(type_, value) }}">
+        <button class="btn sm">{{ icon('eye') }}Watch</button></form>
+      {% endif %}
+      {% if type_ in ('domain','ip','url') and not user_allow %}
+      <form class="inline" method="post" action="/allowlist/add" onsubmit="return confirm('Never flag {{ dom or value }} again?')">
+        <input type="hidden" name="value" value="{{ dom or value }}"><input type="hidden" name="back" value="{{ ind_url(type_, value) }}">
+        <button class="btn sm">Allowlist{{ ' ' ~ dom if dom and dom != value else '' }}</button></form>
+      {% endif %}
+      {% if host_ip and dom and dom != value %}<a class="btn sm" href="{{ ind_url('domain', dom) }}">Open domain {{ dom }}</a>{% endif %}
+      <details class="menu">
+        <summary class="btn sm">{{ icon('case') }}Add to case</summary>
+        <div class="menu-body">
+          <form method="post" action="/cases/add">
+            <input type="hidden" name="type_" value="{{ type_ }}"><input type="hidden" name="value" value="{{ value }}">
+            {% if open_cases %}<label class="small muted" for="case_id">Open case</label>
+            <select name="case_id" id="case_id" style="width:100%"><option value="">New case…</option>
+              {% for c in open_cases %}<option value="{{ c.id }}">{{ c.title|truncate(48, True) }}</option>{% endfor %}</select>{% endif %}
+            <input type="text" name="title" placeholder="Title for a new case" aria-label="New case title" style="width:100%;margin-top:6px">
+            <button class="btn sm primary" style="margin-top:8px;width:100%">Add</button>
+          </form>
+        </div>
+      </details>
+    </div>
+    <div class="facts" style="margin-top:14px">
+      <span>First seen <b>{{ utc(ind.first_seen) if ind else '–' }}</b></span>
+      <span>Last seen <b>{{ ago(ind.last_seen) if ind else 'never' }}</b></span>
+      <span>Sources <b>{{ sightings|length }}</b></span>
+      {% if asn_info %}<span>Network <b><a href="{{ ind_url('asn', 'AS' ~ asn_info.asn) }}">AS{{ asn_info.asn }}</a> {{ asn_info.name|truncate(40, True) }}</b></span><span>Country <b>{{ asn_info.country or '–' }}</b></span>{% endif %}
+    </div>
+  </div>
+  <div class="verdict-box v-{{ verdict }}" id="verdict">
+    <div class="row" style="align-items:baseline;justify-content:space-between"><span class="lbl">{{ verdict_labels.get(verdict, verdict) }}</span>
+      <span><span class="big">{{ score }}</span><span class="faint mono small">/100</span></span></div>
+    <div class="gauge"><i style="width:{{ [score,2]|max }}%"></i></div>
+    <div class="small muted" style="margin-top:8px">{% if inherited %}Includes networks/ASN that contain it.{% else %}Combined from {{ sightings|length }} source{{ 's' if sightings|length != 1 }}.{% endif %}</div>
+  </div>
+</section>
+<nav class="subnav" aria-label="On this page">
+  <a href="#why">Verdict</a><a href="#timeline">Timeline{% if history %} <span class="faint">{{ history|length }}</span>{% endif %}</a>
+  <a href="#relations">Relations <span class="faint">{{ g.count }}</span></a>
+  <a href="#notes">Notes &amp; cases{% if notes or in_cases %} <span class="faint">{{ notes|length + in_cases|length }}</span>{% endif %}</a>
+  <a href="#lookups">Lookups</a>
+</nav>
+
+{% if not sightings and not networks and not asn_ind and not kev %}
+<div class="notice" style="margin-top:18px">{{ icon('search') }}<div><b>Not in any of your feeds.</b> That is not proof it's safe: check the lookups below for a second opinion.</div></div>
+{% endif %}
+
+{% if kev %}
+<section class="panel" style="margin-top:18px;border-color:var(--mal-line)">
+  <div class="panel-head"><h2>Actively exploited (CISA KEV)</h2>{% if kev.ransomware == 'Known' %}<span class="pill v-malicious">Used in ransomware</span>{% endif %}</div>
+  <p><b>{{ kev.name }}</b> — {{ kev.vendor }} {{ kev.product }}</p>
+  <p class="muted">{{ kev.description }}</p>
+  <div class="facts" style="margin:10px 0"><span>Added <b>{{ kev.date_added }}</b></span><span>Fix due (US federal) <b>{{ kev.due_date }}</b></span></div>
+  <p class="small"><b>Required action:</b> {{ kev.action }}</p>
+  {% if kev.notes %}<p class="small muted" style="overflow-wrap:anywhere">{{ kev.notes }}</p>{% endif %}
+</section>
+{% endif %}
+
+<div class="grid g3" style="margin-top:18px">
+  <section class="panel flush span2" id="why">
+    <div class="panel-head"><h2>Why this verdict</h2><span class="small faint">weight × freshness = points, combined so that each extra source adds less</span></div>
+    {% if sightings %}
+    <div style="overflow-x:auto"><table class="why">
+      <thead><tr><th>Source</th><th>Says</th><th>Listed</th><th class="right">Weight</th><th class="right">Fresh</th><th class="right">Adds</th></tr></thead>
+      <tbody>
+      {% for s in sightings %}<tr>
+        <td><b>{{ feed_label(s.feed) }}</b>{% if s.homepage %} <a href="{{ s.homepage }}" target="_blank" rel="noopener" title="Feed homepage">↗</a>{% endif %}
+          {% if s.detail.malware %}<div class="small muted">malware: {{ s.detail.malware }}</div>{% endif %}
+          {% if s.detail.lists %}<div class="small muted">on {{ s.detail.lists }} of IPsum's source lists</div>{% endif %}
+          {% if s.detail.desc %}<div class="small faint">{{ s.detail.desc|truncate(110, True) }}</div>{% endif %}
+          {% if s.detail.asname %}<div class="small muted">{{ s.detail.asname }} · {{ s.detail.cc }}</div>{% endif %}</td>
+        <td>{{ cat_labels.get(s.category, s.category) }}{% if s.detail.app %}<div class="small muted">{{ s.detail.app }}{{ ' port ' ~ s.detail.dport if s.detail.dport }}</div>{% endif %}</td>
+        <td class="nowrap">{% if s.current %}<span class="pill dot h-ok">now</span>{% else %}<span class="pill h-disabled">{{ ago(s.last_seen) }}</span>{% endif %}
+          <div class="small faint">since {{ utc(s.first_seen)[:10] }}</div></td>
+        <td class="right">{{ s.weight if s.counts else '—' }}</td>
+        <td class="right">{{ (s.fresh * 100)|round|int }}%</td>
+        <td class="right">{% if s.counts %}<div class="contrib"><i style="width:{{ [s.contrib * 0.6, 2]|max }}px"></i><b class="mono">{{ s.contrib }}</b></div>{% else %}<span class="faint small">context</span>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+    {% else %}<div class="empty"><b>No feed lists this {{ type_labels.get(type_, type_)|lower }} directly.</b>{% if networks or asn_ind %}But it sits inside a listed network, shown on the right.{% endif %}</div>{% endif %}
+    <div style="padding:0 16px 14px">
+    {% if tags %}<div style="margin-top:12px">{{ taglist(tags, 20) }}</div>{% endif %}
+    {% if techniques %}
+    <h3 style="margin:16px 0 6px">MITRE ATT&amp;CK techniques named by these sources</h3>
+    <div class="row" style="gap:4px">{% for t in techniques %}
+      <a class="pill attack" href="{{ t.url }}" target="_blank" rel="noopener" title="{{ t.tactics|replace(',', ', ') }}">{{ t.id }}{% if t.name %} <span>{{ t.name }}</span>{% endif %}</a>{% endfor %}</div>
+    {% endif %}
+    {% if in_reports %}
+    <h3 style="margin:16px 0 6px">Mentioned in threat reports</h3>
+    <ul class="plain small">{% for r in in_reports %}
+      <li><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a> <span class="faint">· {{ source_names.get(r.source, r.source) }} · {{ utc(r.published)[:10] }}</span></li>{% endfor %}</ul>
+    {% endif %}
+    </div>
+  </section>
+
+  <section class="stack">
+    {% if type_ == 'ip' %}
+    <div class="panel">
+      <h2>Network</h2>
+      {% if asn_info %}
+      <dl class="kv">
+        <dt>ASN</dt><dd><a href="{{ ind_url('asn', 'AS' ~ asn_info.asn) }}">AS{{ asn_info.asn }}</a></dd>
+        <dt>Owner</dt><dd>{{ asn_info.name }}</dd><dt>Country</dt><dd>{{ asn_info.country or '–' }}</dd>
+      </dl>
+      {% else %}<p class="muted small">Not in the offline ASN table (IPv6 or unrouted).</p>{% endif %}
+      {% if asn_ind %}<div class="notice bad" style="margin-top:10px">The whole ASN is on <b>Spamhaus ASN-DROP</b>.</div>{% endif %}
+      {% if networks %}<h3 style="margin:14px 0 6px">Listed networks containing it</h3>
+        {% for n in networks %}<div class="row" style="padding:4px 0">{{ ilink('cidr', n.value) }}<span class="spacer"></span>{{ vpill(n.verdict) }}</div>{% endfor %}
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="panel" id="notes">
+      <div class="panel-head"><h2>Cases</h2><a href="/cases">All cases</a></div>
+      {% for c in in_cases %}<div class="row" style="padding:4px 0;gap:8px"><a href="/cases/{{ c.id }}">{{ c.title|truncate(44, True) }}</a><span class="spacer"></span><span class="pill {{ 'c-warn' if c.status == 'open' else 'c-neutral' }}">{{ c.status|replace('_', ' ') }}</span></div>
+      {% else %}<p class="small muted" style="margin:0">Not in any case. Use <b>Add to case</b> above to start an investigation.</p>{% endfor %}
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Notes</h2><span class="small faint">only on this computer</span></div>
+      <form method="post" action="/notes/add">
+        <input type="hidden" name="type_" value="{{ type_ }}"><input type="hidden" name="value" value="{{ value }}">
+        <textarea name="text" rows="2" placeholder="What did you find? e.g. seen in our proxy logs on 21 Dec" aria-label="New note" style="font-family:var(--sans);font-size:13px"></textarea>
+        <div class="row" style="margin-top:6px"><span class="spacer"></span><button class="btn sm">Save note</button></div>
+      </form>
+      {% for n in notes %}
+      <div class="note">
+        <div class="row" style="gap:6px"><span class="small faint mono">{{ utc(n.ts)[:16] }}</span><span class="spacer"></span>
+          <form class="inline" method="post" action="/notes/{{ n.id }}/delete" onsubmit="return confirm('Delete this note?')"><input type="hidden" name="back" value="{{ ind_url(type_, value) }}"><button class="btn sm ghost" aria-label="Delete note" title="Delete">×</button></form></div>
+        <div class="note-text">{{ n.text }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<section class="panel" id="timeline" style="margin-top:16px">
+  <div class="panel-head"><h2>Timeline</h2><span class="small faint">{% if timeline.rows %}when each source listed it{% if timeline.days %} · last {{ timeline.days|round|int }} days{% endif %}{% endif %}</span></div>
+  {% if timeline.rows %}
+  <div class="tl">
+    <div class="tl-axis">{% for t in timeline.ticks %}<span style="left:{{ t.left }}%">{{ utc(t.ts)[5:10] }}</span>{% endfor %}</div>
+    {% for r in timeline.rows %}
+    <div class="tl-row">
+      <div class="tl-name" title="{{ feed_label(r.feed) }}">{{ feed_label(r.feed) }}</div>
+      <div class="tl-track">{% for t in timeline.ticks %}<i class="tl-grid" style="left:{{ t.left }}%"></i>{% endfor %}
+        <span class="tl-bar {{ 'on' if r.current else '' }}" style="left:{{ r.left }}%;width:{{ r.width }}%"
+              title="{{ feed_label(r.feed) }} · {{ cat_labels.get(r.category, r.category) }}&#10;first {{ utc(r.first) }}&#10;last {{ utc(r.last) }}{{ ' (still listed)' if r.current else '' }}"></span></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="small muted">No source has listed it.</p>{% endif %}
+  {% if not history and history_since and ind %}<p class="small faint" style="margin-bottom:0">Verdict changes are recorded from {{ utc(history_since)[:10] }}; none for this indicator since then.</p>{% endif %}
+  {% if history %}
+  <h3 style="margin:18px 0 6px">Verdict changes</h3>
+  <table class="hist"><tbody>
+    {% for h in history[:12] %}<tr><td class="mono small muted nowrap">{{ utc(h.ts)[:16] }}</td><td>{{ vpill(h.verdict) }}</td><td class="mono small">{{ h.score }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if history|length > 12 %}<p class="small faint">{{ history|length - 12 }} older changes not shown.</p>{% endif %}
+  {% endif %}
+</section>
+
+<section class="panel flush" id="relations" style="margin-top:16px">
+  <div class="panel-head"><h2>Relations</h2>
+    {% if g.count %}<span class="seg" role="tablist"><a href="#relations" data-view="list" class="on" role="tab">List</a><a href="#relations" data-view="graph" role="tab">Graph</a></span>{% endif %}</div>
+  {% if g.count %}
+  <div class="rel-list" data-pane="list">
+    {% for grp in rel_groups %}
+    <div class="rel-group"><h3>{{ grp.rel }}{% if grp.more %} <span class="faint">+{{ grp.more }} more</span>{% endif %}</h3>
+      {% for n in grp.nodes %}
+      {% if n.kind in ('report', 'case') %}
+      <div class="row" style="padding:3px 0;gap:8px"><span class="typechip">{{ n.kind }}</span><a class="small" href="{{ n.href }}"{% if n.kind == 'report' %} target="_blank" rel="noopener"{% endif %}>{{ n.label|truncate(70, True) }}</a></div>
+      {% for k in n.children %}<div class="row" style="padding:1px 0 1px 18px;gap:8px"><span class="faint small">↳</span><a class="mono small" href="{{ ind_url(k.type, k.value) }}">{{ k.value|truncate(50, True) }}</a><span class="spacer"></span>{% if k.score is not none %}{{ scorebar(k.score, k.verdict) }}{% endif %}</div>{% endfor %}
+      {% else %}
+      <div class="row" style="padding:3px 0;gap:8px"><span class="typechip">{{ n.type }}</span><a class="mono small" href="{{ ind_url(n.type, n.value) }}" style="overflow-wrap:anywhere">{{ (n.label or n.value)|truncate(64, True) }}</a><span class="spacer"></span>{% if n.score is not none %}{{ scorebar(n.score, n.verdict) }}{% else %}<span class="small faint">not in feeds</span>{% endif %}</div>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="rel-graph" data-pane="graph" id="graph" hidden>
+    {% set b = g.box %}
+    <svg viewBox="{{ b[0] }} {{ b[1] }} {{ b[2] }} {{ b[3] }}" role="img" aria-label="Relations graph with {{ g.count }} linked items" class="graph">
+      {% for e in g.edges %}<line x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" class="edge h{{ e.hop }}"/>{% endfor %}
+      {% for l in g.labels %}<text x="{{ l.x }}" y="{{ l.y }}" class="grp" text-anchor="{{ l.anchor }}">{{ l.text }}</text>{% endfor %}
+      {% for n in g.nodes %}
+        {% if n.kind == 'center' %}
+        <g class="node center v-{{ n.verdict }}"><circle r="{{ n.r }}" cx="{{ n.x }}" cy="{{ n.y }}"/><text x="{{ n.x }}" y="{{ n.y + 30 }}" text-anchor="middle" class="lbl strong">{{ n.label }}</text></g>
+        {% else %}
+        <a href="{{ n.href }}"{% if n.kind == 'report' %} target="_blank" rel="noopener"{% endif %} class="node {{ n.kind }} v-{{ n.verdict }}">
+          <title>{{ n.label }}{% if n.score is not none %} · score {{ n.score }}{% endif %}</title>
+          {% if n.kind == 'indicator' %}<circle r="{{ n.r }}" cx="{{ n.x }}" cy="{{ n.y }}"/>
+          {% else %}<rect x="{{ n.x - n.r }}" y="{{ n.y - n.r }}" width="{{ n.r * 2 }}" height="{{ n.r * 2 }}" rx="2"/>{% endif %}
+          <text x="{{ n.x + (12 if n.anchor == 'start' else (-12 if n.anchor == 'end' else 0)) }}" y="{{ n.y + 4 + n.dy }}" text-anchor="{{ n.anchor }}" class="lbl">{{ n.short }}</text>
+        </a>
+        {% endif %}
+      {% endfor %}
+    </svg>
+    <div class="legend" style="padding:0 16px 12px">
+      <span class="v-malicious">malicious</span><span class="v-suspicious">suspicious</span><span class="v-low">low</span><span class="v-unknown">not in feeds</span>
+      <span class="sq">report / case (square)</span><span class="faint">Click any node to pivot.</span></div>
+  </div>
+  {% else %}<p class="small muted" style="padding:0 16px 14px">Nothing in your data links to it yet.</p>{% endif %}
+</section>
+
+<section style="margin-top:24px" id="lookups">
+  <div class="head" style="margin-bottom:10px"><div><h2 style="font-size:16px">Lookups</h2><p>Second opinions from online services. Results are cached; services with small quotas run only when you click.</p></div></div>
+  <div class="lookups">
+  {% for pr in providers %}
+    <div class="lk" id="card-{{ pr.p.id }}"
+      {% if pr.auto %}hx-get="/enrich/{{ pr.p.id }}/{{ type_ }}/{{ value|urlencode }}" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
+      <div class="name">{{ pr.p.label }}</div>
+      <div class="st">{% if pr.auto %}<span class="small faint">loading…</span>{% elif not pr.has_key %}<span class="pill c-neutral">needs key</span>{% else %}<span class="pill c-neutral">not run</span>{% endif %}</div>
+      <div class="sum">
+      {% if pr.auto %}<div class="skeleton" style="width:60%"></div>
+      {% elif not pr.has_key %}<span class="muted">Free key required. <a href="{{ pr.p.homepage }}" target="_blank" rel="noopener">Get one ↗</a></span>
+      {% else %}<span class="muted">{{ pr.left }} lookups left this {{ qperiod(pr.p) }}.</span>{% endif %}
+      </div>
+      <div class="acts">
+      {% if pr.auto %}
+      {% elif not pr.has_key %}<a class="btn sm" href="/settings#keys">Add key</a>
+      {% else %}<button class="btn sm primary" hx-post="/enrich/{{ pr.p.id }}/{{ type_ }}/{{ value|urlencode }}" hx-target="#card-{{ pr.p.id }}" hx-swap="outerHTML">
+          <span class="when-idle">Look up</span><span class="when-busy">Looking up…</span></button>{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+</section>
+<script>
+{
+  document.body.addEventListener('scoreChanged', () => { setTimeout(() => location.reload(), 400); });
+  const tabs = document.querySelectorAll('#relations [data-view]');
+  const show = v => {
+    tabs.forEach(t => { const on = t.dataset.view === v; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
+    document.querySelectorAll('#relations [data-pane]').forEach(p => p.hidden = p.dataset.pane !== v);
+  };
+  tabs.forEach(t => t.addEventListener('click', e => { e.preventDefault(); show(t.dataset.view); localStorage.setItem('ti-rel', t.dataset.view); }));
+  if (tabs.length) show(location.hash === '#graph' ? 'graph' : (localStorage.getItem('ti-rel') || 'list'));
+}
+</script>
+{% endblock %}

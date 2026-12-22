@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Settings</h1><p>API keys stay on this computer in <code>var/settings.json</code> (readable by your user only) and are never shown or logged.</p></div></div>
+{% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
+<form method="post" action="/settings" class="stack">
+  <section id="keys">
+    <div class="head" style="margin-bottom:12px"><div><h2 style="font-size:16px">API keys</h2>
+      <p>Each service is free. Sign up, copy your key, paste it here and press <b>Save settings</b>. Then use <b>Test</b> to check it.</p></div>
+      <button class="btn primary">Save settings</button></div>
+    <div class="keys">
+    {% for k, svc in services.items() %}
+      {% set has = s['keys'][k] %}
+      <div class="keyrow" id="key-{{ k }}">
+        <div class="name">{{ svc.name }}<br>
+          {% if has %}<span class="pill dot v-allowlisted">key saved</span>{% else %}<span class="pill v-unknown">no key</span>{% endif %}</div>
+        <div class="what">
+          <p>{{ svc.about }}</p>
+          <dl class="unlocks">
+            <dt>Lookups</dt><dd>{% for pid in svc.lookups %}{% set e = enrichers[pid] %}{{ e.label }} <span class="faint mono">{{ quotas[pid] }} left/{{ periods[pid] }}</span>{{ ', ' if not loop.last }}{% endfor %}</dd>
+            {% if feeds_by_key.get(k) %}<dt>Feeds</dt><dd>{% for f in feeds_by_key[k] %}{% set st = states.get(f.id) %}{{ f.name }}{% if st and st.status != 'nokey' %} <span class="pill dot h-{{ st.status }}">{{ st.status }}</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %}</dd>{% endif %}
+          </dl>
+        </div>
+        <div class="field">
+          <input id="key_{{ k }}" type="password" name="key_{{ k }}" value="{{ '••••••••' if has }}" autocomplete="off" spellcheck="false"
+                 placeholder="Paste {{ svc.name }} key" aria-label="{{ svc.name }} API key">
+          <div class="row">
+            <a class="btn sm ghost" href="{{ svc.signup }}" target="_blank" rel="noopener">Get a free key ↗</a>
+            <span class="spacer"></span>
+            {% if has %}<label class="small muted switch"><input type="checkbox" name="clear_{{ k }}"> Remove</label>{% endif %}
+            <button type="button" class="btn sm" hx-post="/settings/test/{{ svc.lookups[0] }}" hx-swap="outerHTML" {{ 'disabled' if not has and enrichers[svc.lookups[0]].key == 'required' }}
+                    title="Runs one lookup of a known test value">
+              <span class="when-idle">Test</span><span class="when-busy">Testing…</span></button>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+    </div>
+    <p class="small muted" style="margin-top:10px">Shodan InternetDB needs no key and is always on. Feeds using a newly saved key start downloading within a minute; see <a href="/feeds">Feeds</a>.</p>
+  </section>
+
+  <section class="panel">
+    <h2 style="margin-bottom:8px">Your allowlist</h2>
+    <p class="small muted">Domains, IPs or URLs that must never be flagged (one per line). Domains here also cover their subdomains.
+      The top 100,000 sites from Tranco and Cisco Umbrella are allowlisted automatically (exact host only, so phishing on free hosting is still caught).</p>
+    <textarea name="allowlist_extra" rows="6" placeholder="mycompany.com&#10;203.0.113.10">{{ s.allowlist_extra|join('\n') }}</textarea>
+  </section>
+  <section class="panel">
+    <h2 style="margin-bottom:8px">Lookups</h2>
+    <label class="switch"><input type="checkbox" name="auto_enrich" value="1" {{ 'checked' if s.auto_enrich }}>
+      Run generous-quota lookups automatically when I open an indicator (InternetDB, OTX, AbuseIPDB, abuse.ch).
+      The others run only when you click, to save their small free quotas.</label>
+  </section>
+  <div class="row"><button class="btn primary">Save settings</button></div>
+</form>
+{% endblock %}

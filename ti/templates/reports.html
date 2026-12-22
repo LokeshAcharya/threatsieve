@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Threat reports{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Threat reports</h1>
+  <p>Articles from security research blogs, with the indicators and ATT&amp;CK techniques found in them{% if state and state.last_ok %} · checked {{ ago(state.last_ok) }}{% endif %}.
+  Taken: hashes, defanged values, and items inside an “Indicators of compromise” section (it ends at the next References or ATT&amp;CK heading).
+  Skipped: links to security-vendor and reference sites such as attack.mitre.org or nvd.nist.gov, and known benign hashes (MISP warninglists).
+  CVEs are listed as vulnerabilities, not indicators.</p></div></div>
+{% set base = 'q=' ~ (q|urlencode) ~ '&source=' ~ source %}
+<form class="filters" method="get">
+  <input type="hidden" name="show" value="{{ show }}">
+  <input type="text" name="q" value="{{ q }}" placeholder="Words in the title" aria-label="Search reports" style="min-width:240px">
+  <select name="source" aria-label="Source" onchange="this.form.submit()"><option value="">All sources</option>
+    {% for s in sources %}<option value="{{ s[0] }}" {{ 'selected' if source == s[0] }}>{{ s[1] }}</option>{% endfor %}</select>
+  <button class="btn">Search</button>{% if q or source %}<a class="btn ghost" href="/reports?show={{ show }}">Clear</a>{% endif %}
+  <span class="spacer"></span>
+  <span class="seg"><a href="?{{ base }}&show=iocs" class="{{ 'on' if show == 'iocs' }}">With indicators</a><a href="?{{ base }}&show=all" class="{{ 'on' if show == 'all' }}">All {{ num(all_total) }}</a></span>
+</form>
+<section class="reports">
+{% for r in rows %}
+  {% set hits = r.iocs|rejectattr('type', 'equalto', 'cve')|selectattr('verdict', 'in', ['malicious','suspicious'])|list %}
+  <article class="report">
+    <div class="date">{{ utc(r.published)[:10] }}</div>
+    <div>
+      <h3><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a></h3>
+      <div class="src">{{ source_names.get(r.source, r.source) }}</div>
+      {% if r.techniques %}<div class="row" style="gap:4px;margin-top:8px">{% for t in r.techniques[:5] %}
+        <a class="pill attack" href="{{ t.url }}" target="_blank" rel="noopener" title="{{ t.name }} · {{ t.tactics|replace(',', ', ') }}">{{ t.id }}</a>{% endfor %}
+        {% if r.techniques|length > 5 %}<span class="small faint" title="{% for t in r.techniques[5:] %}{{ t.id }} {{ t.name }}{{ '\n' if not loop.last }}{% endfor %}">+{{ r.techniques|length - 5 }} more</span>{% endif %}</div>{% endif %}
+      {% set cves = r.iocs|selectattr('type', 'equalto', 'cve')|list %}
+      {% set iocs = r.iocs|rejectattr('type', 'equalto', 'cve')|list %}
+      {% if cves %}<div class="row small" style="gap:4px;margin-top:8px"><span class="faint">Vulnerabilities</span>{% for x in cves %}
+        <a class="pill attack" href="{{ ind_url('cve', x.value) }}" title="CVE discussed in the article (not an indicator of compromise)">{{ x.value }}</a>{% endfor %}</div>{% endif %}
+      {% if iocs %}
+      <details><summary>{{ iocs|length }} indicators of compromise</summary>
+        <div class="ioc-grid">{% for x in iocs %}
+          <a href="{{ ind_url(x.type, x.value) }}" class="{{ 'v-hit' if x.verdict in ('malicious','suspicious') }}" title="{{ type_labels.get(x.type, x.type) }}{{ ' · score ' ~ x.score if x.score is not none }}">{{ defang(x.value) if x.type in ('url','domain','ip') else x.value }}</a>{% endfor %}</div>
+      </details>{% endif %}
+    </div>
+    <div class="cnt">
+      <div class="mono" style="font-size:15px">{{ r.ioc_count }}</div><div class="small faint">indicators</div>
+      {% if hits %}<span class="pill v-malicious" style="margin-top:6px" title="Also listed as malicious or suspicious by your feeds">{{ hits|length }} in feeds</span>{% endif %}
+    </div>
+  </article>
+{% else %}
+  <div class="empty"><b>No reports{{ ' with indicators' if show == 'iocs' }} yet.</b>{% if show == 'iocs' and all_total %} <a href="?show=all">Show all {{ all_total }} articles</a>{% else %} The first download runs a minute after start-up; see <a href="/feeds">Feeds</a>.{% endif %}</div>
+{% endfor %}
+</section>
+{% if pages > 1 %}
+<div class="pager"><span class="muted small">{{ num(total) }} articles · page {{ page_no }} of {{ num(pages) }}</span>
+  {% if page_no > 1 %}<a class="btn sm" href="?{{ base }}&show={{ show }}&page_no={{ page_no - 1 }}">Previous</a>{% endif %}
+  {% if page_no < pages %}<a class="btn sm" href="?{{ base }}&show={{ show }}&page_no={{ page_no + 1 }}">Next</a>{% endif %}</div>
+{% endif %}
+{% endblock %}

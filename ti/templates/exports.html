@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Blocklists{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Blocklists &amp; exports</h1><p>Blocklists and data files built from active indicators (seen in the last 3 days), excluding allowlisted and benign-scanner entries.</p></div></div>
+<form class="filters" method="get">
+  <label for="ms">Minimum score</label>
+  <input id="ms" type="number" name="min_score" min="0" max="100" value="{{ min_score }}" style="width:90px">
+  <button class="btn">Update counts</button>
+  <span class="muted small">{% for t, n in counts|dictsort %}{{ num(n) }} {{ type_labels.get(t, t) }}{{ ' · ' if not loop.last }}{% else %}Nothing at this score yet.{% endfor %}</span>
+</form>
+<div class="tablewrap"><table>
+  <thead><tr><th>Format</th><th>Contains</th><th>Use it for</th><th></th></tr></thead>
+  <tbody>
+{% for fmt, (label, mime, help) in formats.items() %}
+  {% set types = 'ip,cidr' if fmt in ('nft','ipset') else ('domain' if fmt == 'hosts' else ('ip,cidr,domain,url,md5,sha1,sha256' if fmt in ('stix','csv','txt') else 'ip,cidr,domain,url')) %}
+  {% set url = '/export/' ~ fmt ~ '?min_score=' ~ min_score ~ '&types=' ~ types %}
+  <tr><td class="nowrap"><b>{{ label }}</b></td><td><span class="typechip">{{ types|replace(',', ' ') }}</span></td>
+    <td class="small muted">{{ help }}</td>
+    <td class="nowrap right"><a class="btn sm primary" href="{{ url }}" download>Download</a> <a class="btn sm" href="{{ url }}" target="_blank" rel="noopener">View</a>
+      <button class="btn sm ghost" data-copy="{{ base }}{{ url }}">Copy URL</button></td></tr>
+{% endfor %}
+  </tbody></table></div>
+<section class="panel" style="margin-top:16px">
+  <div class="panel-head"><h2>MISP feed</h2><span class="small faint">one event per day, last 14 days</span></div>
+  <p class="small muted" style="margin-top:0">Let a MISP instance subscribe to this tool. In MISP: <b>Sync Actions → Feeds → Add Feed</b>,
+    source format <b>MISP Feed</b>, input source <b>Network</b>, URL:</p>
+  <div class="row" style="gap:6px"><code style="padding:5px 8px">{{ base }}/misp/{{ min_score }}</code>
+    <button class="btn sm" data-copy="{{ base }}/misp/{{ min_score }}">Copy URL</button>
+    <a class="btn sm ghost" href="/misp/{{ min_score }}/manifest.json" target="_blank" rel="noopener">View manifest</a></div>
+  <p class="small faint" style="margin-bottom:0">Uses the minimum score above. Same layout as MISP's own feeds (manifest.json, hashes.csv, one JSON file per event), so “Fetch and store all feed data” and the feed cache both work. Attackers are tagged <code>ip-src</code>, infrastructure <code>ip-dst</code>; only malicious items set the IDS flag.</p>
+</section>
+<div class="notice" style="margin-top:16px">The URLs work only on this computer while the tool is running (it listens on 127.0.0.1). For a firewall on another device, download the file and copy it over, or schedule <code>curl</code> on this machine.</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Feeds{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Feeds</h1>
+  <p>{{ counts.ok }} healthy{% for s in ['error','stale','unchanged','pending','nokey','disabled'] if counts[s] %} · {{ counts[s] }} {{ 'waiting for an API key' if s == 'nokey' else s }}{% endfor %}.
+  IntelMQ collects {{ rows|selectattr('feed.kind','equalto','intelmq')|list|length }} of them; this tool collects the rest.</p></div></div>
+{% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
+{% if pending %}<div class="notice toast">{{ num(pending) }} events from IntelMQ are queued and will be merged within a minute.</div>{% endif %}
+<div class="tablewrap"><table>
+  <thead><tr><th></th><th>Feed</th><th>Means</th><th class="right">Weight</th><th class="right">Items</th><th class="right">New (7 d)</th><th>Last data</th><th>Every</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}<tr>
+    <td>{% if r.status == 'nokey' %}<a class="pill dot h-nokey" href="/settings#key-{{ r.feed.needs_key }}">needs key</a>{% else %}<span class="pill dot h-{{ r.status }}">{{ r.status }}</span>{% endif %}</td>
+    <td><b>{{ r.feed.name }}</b> <a href="{{ r.feed.homepage }}" target="_blank" rel="noopener" title="Homepage">↗</a>
+      <div class="small muted">{{ r.feed.provider }} · {{ 'IntelMQ' if r.feed.kind == 'intelmq' else 'built-in' }}{% if r.state.source_date %} · file dated {{ r.state.source_date }}{% endif %}</div>
+      {% if r.message %}<div class="small {{ 'faint' if r.status == 'ok' else 'h-' ~ r.status }}"{% if r.status != 'ok' %} style="color:var(--c)"{% endif %}>{{ r.message }}</div>{% endif %}</td>
+    <td class="small">{{ cat_labels.get(r.feed.category, r.feed.category) }}</td>
+    <td class="right">{{ r.feed.weight if r.feed.weight else ('scaled' if r.feed.id == 'ipsum' else '—') }}</td>
+    <td class="right">{{ num(r.state.item_count) if r.state.item_count else '–' }}</td>
+    <td class="right">{{ num(r.new7) if r.feed.category not in ('allowlist','reference','kev') else '' }}</td>
+    <td class="nowrap small">{{ ago(r.state.last_ok) }}</td>
+    <td class="nowrap small muted">{{ (r.feed.interval // 3600) }} h</td>
+    <td class="nowrap right">
+      <form class="inline" method="post" action="/feeds/{{ r.feed.id }}/fetch"><button class="btn sm" {{ 'disabled' if not r.enabled }} title="Download now">Fetch</button></form>
+      <form class="inline" method="post" action="/feeds/{{ r.feed.id }}/toggle"><button class="btn sm">{{ 'Disable' if r.enabled else 'Enable' }}</button></form>
+    </td></tr>{% endfor %}
+  </tbody></table></div>
+<div class="grid g2" style="margin-top:16px">
+  <div class="panel small"><h2>What the statuses mean</h2>
+    <p><span class="pill dot h-ok">ok</span> delivered data on schedule · <span class="pill dot h-stale">stale</span> no data for over 2 intervals ·
+    <span class="pill dot h-error">error</span> download or bot failure · <span class="pill dot h-unchanged">unchanged</span> provider stopped updating ·
+    <span class="pill dot h-pending">pending</span> first download not done yet ·
+    <span class="pill dot h-nokey">nokey</span> needs a free API key (<a href="/settings#keys">Settings</a>).</p></div>
+  <div class="panel small"><h2>Logs</h2><p class="muted">IntelMQ bot logs: <code>var/intelmq/var/log/</code> · tool log: <code>var/log/ti.log</code> · or run <code>./ti.sh logs</code>.</p></div>
+</div>
+{% endblock %}

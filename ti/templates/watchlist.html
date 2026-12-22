@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "macros.html" import verdict, scorebar, ilink %}
+{% block title %}Watchlist{% endblock %}
+{% block content %}
+<div class="head"><div><h1>Watchlist</h1><p>Your own IPs, networks and domains. You'll see an alert here and on the dashboard if any feed lists them.</p></div></div>
+{% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
+<form class="panel" method="post" action="/watchlist/add" style="margin-bottom:16px">
+  <h2 style="margin-bottom:8px">Add to watchlist</h2>
+  <div class="row"><input type="text" name="value" placeholder="203.0.113.10, 198.51.100.0/24, mycompany.com …" style="flex:1;min-width:240px" required aria-label="Values to watch">
+    <input type="text" name="note" placeholder="Note (optional)" aria-label="Note" style="min-width:180px"><button class="btn primary">Watch</button></div>
+  <p class="small muted">Separate several values with spaces or commas. A domain also covers its subdomains; a network covers every IP inside it.</p>
+</form>
+{% for m in items %}
+<section class="panel" style="margin-bottom:12px">
+  <div class="panel-head"><div class="row"><span class="typechip">{{ m.w.type }}</span>{{ ilink(m.w.type, m.w.value) }}
+    {% if m.w.note %}<span class="muted small">{{ m.w.note }}</span>{% endif %}</div>
+    <div class="row">{% if m.hits %}<span class="pill dot v-malicious">{{ m.hits|length }} hit{{ 's' if m.hits|length != 1 }}</span>{% else %}<span class="pill dot v-allowlisted">clean</span>{% endif %}
+      <form class="inline" method="post" action="/watchlist/remove"><input type="hidden" name="value" value="{{ m.w.value }}"><button class="btn sm">Remove</button></form></div></div>
+  {% for h in m.hits[:15] %}<div class="row" style="padding:3px 0">{{ ilink(h.type, h.value) }}<span class="spacer"></span>{{ verdict(h.verdict) }}{{ scorebar(h.score, h.verdict) }}</div>{% endfor %}
+  <p class="small faint" style="margin:4px 0 0">Added {{ ago(m.w.added) }}</p>
+</section>
+{% else %}
+<div class="panel empty"><b>Nothing watched yet</b>Add your public IP, office network or company domains above.</div>
+{% endfor %}
+
+<section class="panel" id="certwatch" style="margin-top:20px">
+  <div class="panel-head"><h2>Certificate watch</h2>
+    {% set st = ct_status.state %}<span class="pill dot {{ 'h-ok' if st == 'connected' else ('h-error' if st == 'error' else 'h-disabled') }}">{{ {'connected':'watching','error':'cannot connect','off':'off'}.get(st, st) }}</span></div>
+  <p class="small muted">Spots newly issued TLS certificates whose names contain your words (e.g. your brand), often the first sign of a phishing site.
+    Matches appear below and as low-score indicators. Your allowlisted domains and the top 100,000 sites are skipped.</p>
+  {% if st == 'error' %}<div class="notice bad small">{{ ct_status.detail }}</div>{% endif %}
+  {% if st == 'connected' %}<p class="small">Checked {{ num(ct_status.seen) }} names since {{ ago(ct_status.since) }} · {{ ct_status.matched }} matches.</p>{% endif %}
+  <form method="post" action="/certwatch" class="stack" style="gap:10px">
+    <label class="small" for="ctk">Words to look for (one per line, at least 4 letters)</label>
+    <textarea id="ctk" name="keywords" rows="3" placeholder="mycompany&#10;mybrand">{{ s.certwatch_keywords|join('\n') }}</textarea>
+    <label class="small" for="ctu">CertStream server</label>
+    <input id="ctu" type="text" name="url" value="{{ s.certwatch_url }}" spellcheck="false">
+    <p class="small faint" style="margin:0">Default: a local certstream-server-go (start it with <code>./ti.sh certstream</code>; about 15 Mbit/s of download while running).
+      The public server <code>wss://certstream.calidog.io/</code> also works when it is up.</p>
+    <div class="row"><label class="switch"><input type="checkbox" name="enabled" value="1" {{ 'checked' if s.certwatch_enabled }}> Watch new certificates</label>
+      <span class="spacer"></span><button class="btn primary">Save</button></div>
+  </form>
+  {% if ct %}<h3 class="small muted" style="margin:14px 0 6px">Recent matches</h3>
+  {% for m in ct %}<div class="row" style="padding:3px 0">{{ ilink('domain', m.value) }}<span class="faint small">“{{ (m.detail|fromjson).keyword if m.detail else '' }}” · {{ ago(m.first_seen) }}</span><span class="spacer"></span>{{ verdict(m.verdict) }}</div>{% endfor %}{% endif %}
+</section>
+{% endblock %}
