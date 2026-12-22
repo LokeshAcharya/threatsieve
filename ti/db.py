@@ -1,0 +1,257 @@
+"""SQLite storage. WAL mode lets the GUI read while the background jobs write."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS indicator (
+    id          INTEGER PRIMARY KEY,
+    type        TEXT NOT NULL,          -- ip | cidr | domain | url | asn | md5 | sha1 | sha256 | cve
+    value       TEXT NOT NULL,
+    first_seen  INTEGER NOT NULL,
+    last_seen   INTEGER NOT NULL,
+    score       INTEGER NOT NULL DEFAULT 0,
+    verdict     TEXT NOT NULL DEFAULT 'unknown',
+    tags        TEXT NOT NULL DEFAULT '[]',
+    net_start   INTEGER,                -- IPv4 ip/cidr as integers, for range matching
+    net_end     INTEGER,
+    host        TEXT,                   -- domain of a URL, for pivoting
+    UNIQUE(type, value)
+);
+CREATE INDEX IF NOT EXISTS idx_ind_score ON indicator(score DESC);
+CREATE INDEX IF NOT EXISTS idx_ind_last ON indicator(last_seen DESC);
+CREATE INDEX IF NOT EXISTS idx_ind_first ON indicator(first_seen DESC);
+CREATE INDEX IF NOT EXISTS idx_ind_net ON indicator(net_start, net_end);
+CREATE INDEX IF NOT EXISTS idx_ind_host ON indicator(host);
+
+CREATE TABLE IF NOT EXISTS sighting (
+    indicator_id INTEGER NOT NULL REFERENCES indicator(id) ON DELETE CASCADE,
+    feed         TEXT NOT NULL,
+    category     TEXT NOT NULL,
+    first_seen   INTEGER NOT NULL,
+    last_seen    INTEGER NOT NULL,
+    times_seen   INTEGER NOT NULL DEFAULT 1,
+    detail       TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (indicator_id, feed)
+);
+CREATE INDEX IF NOT EXISTS idx_sight_feed ON sighting(feed, first_seen);
+CREATE INDEX IF NOT EXISTS idx_sight_malware ON sighting(json_extract(detail, '$.malware'))
+    WHERE json_extract(detail, '$.malware') IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS enrichment (
+    provider    TEXT NOT NULL,
+    type        TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    fetched_at  INTEGER NOT NULL,
+    ok          INTEGER NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (provider, type, value)
+);
+
+CREATE TABLE IF NOT EXISTS feed_state (
+    feed          TEXT PRIMARY KEY,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    last_fetch    INTEGER,
+    last_ok       INTEGER,
+    last_error    TEXT,
+    item_count    INTEGER,
+    content_hash  TEXT,
+    last_change   INTEGER,
+    source_date   TEXT                -- date the provider printed in the file, if any
+);
+
+CREATE TABLE IF NOT EXISTS quota (
+    provider TEXT NOT NULL,
+    day      TEXT NOT NULL,
+    used     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (provider, day)
+);
+
+CREATE TABLE IF NOT EXISTS allow_domain (
+    domain TEXT PRIMARY KEY,
+    rank   INTEGER NOT NULL,
+    list   TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS asn_range (
+    start   INTEGER PRIMARY KEY,
+    end     INTEGER NOT NULL,
+    asn     INTEGER NOT NULL,
+    country TEXT,
+    name    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS kev (
+    cve          TEXT PRIMARY KEY,
+    vendor       TEXT, product TEXT, name TEXT,
+    date_added   TEXT, due_date TEXT,
+    ransomware   TEXT, description TEXT, action TEXT, notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS watch (
+    value  TEXT PRIMARY KEY,
+    type   TEXT NOT NULL,
+    note   TEXT NOT NULL DEFAULT '',
+    added  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS report (
+    id         INTEGER PRIMARY KEY,
+    source     TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    link       TEXT NOT NULL UNIQUE,
+    published  INTEGER NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    ioc_count  INTEGER NOT NULL DEFAULT 0,
+    attack     TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS report_pub ON report(published DESC);
+CREATE TABLE IF NOT EXISTS report_ioc (
+    report_id INTEGER NOT NULL REFERENCES report(id) ON DELETE CASCADE,
+    type      TEXT NOT NULL,
+    value     TEXT NOT NULL,
+    PRIMARY KEY (report_id, type, value)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS report_ioc_value ON report_ioc(type, value);
+CREATE TABLE IF NOT EXISTS attack_technique (
+    id      TEXT PRIMARY KEY,          -- T1059 / T1059.001
+    name    TEXT NOT NULL,
+    tactics TEXT NOT NULL DEFAULT ''   -- comma-separated kill-chain phases
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+-- Verdict / score changes over time (the indicator timeline). Written by store.rescore.
+CREATE TABLE IF NOT EXISTS score_history (
+    indicator_id INTEGER NOT NULL REFERENCES indicator(id) ON DELETE CASCADE,
+    ts           INTEGER NOT NULL,
+    score        INTEGER NOT NULL,
+    verdict      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS score_history_ind ON score_history(indicator_id, ts);
+-- Analyst notes on any indicator (kept by value, so they survive indicator expiry).
+CREATE TABLE IF NOT EXISTS note (
+    id     INTEGER PRIMARY KEY,
+    type   TEXT NOT NULL,
+    value  TEXT NOT NULL,
+    ts     INTEGER NOT NULL,
+    text   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS note_value ON note(type, value);
+-- Cases (investigations): observables + a timeline of notes, closed with a resolution (TheHive model).
+CREATE TABLE IF NOT EXISTS case_file (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL,
+    summary     TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'open',   -- open | resolved | false_positive | duplicate
+    tlp         TEXT NOT NULL DEFAULT 'amber',
+    created     INTEGER NOT NULL,
+    updated     INTEGER NOT NULL,
+    uuid        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS case_item (
+    case_id INTEGER NOT NULL REFERENCES case_file(id) ON DELETE CASCADE,
+    type    TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    added   INTEGER NOT NULL,
+    comment TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (case_id, type, value)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS case_item_value ON case_item(type, value);
+CREATE TABLE IF NOT EXISTS case_event (
+    id      INTEGER PRIMARY KEY,
+    case_id INTEGER NOT NULL REFERENCES case_file(id) ON DELETE CASCADE,
+    ts      INTEGER NOT NULL,
+    kind    TEXT NOT NULL,                    -- note | added | removed | status
+    text    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS case_event_case ON case_event(case_id, ts);
+"""
+
+# The IntelMQ SQL output bot inserts exactly these event fields (see intelmq_conf.OUTPUT_FIELDS).
+EVENT_FIELDS = [
+    "time.source", "time.observation", "feed.name", "feed.provider", "feed.url",
+    "classification.type", "classification.taxonomy", "classification.identifier",
+    "source.ip", "source.network", "source.fqdn", "source.url", "source.asn", "source.as_name",
+    "source.port", "source.geolocation.cc", "destination.ip", "destination.fqdn", "destination.url",
+    "destination.port", "malware.name", "malware.hash.md5", "malware.hash.sha1", "malware.hash.sha256",
+    "protocol.application", "event_description.text", "comment", "extra",
+]
+
+
+def connect(path: Path = config.DB_PATH) -> sqlite3.Connection:
+    con = sqlite3.connect(path, timeout=30)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("PRAGMA busy_timeout=30000")
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+@contextmanager
+def session(path: Path = config.DB_PATH):
+    con = connect(path)
+    try:
+        yield con
+        con.commit()
+    finally:
+        con.close()
+
+
+def init() -> None:
+    config.ensure_dirs()
+    with session() as con:
+        con.executescript(SCHEMA)
+        if get_meta(con, "history_since") is None:      # verdict timeline starts when this table appeared
+            set_meta(con, "history_since", str(now()))
+    init_events_db()
+
+
+def init_events_db() -> None:
+    """Create the table IntelMQ's SQL output writes to (IntelMQ only ships Postgres DDL)."""
+    cols = ",\n".join(f'    "{f}" TEXT' for f in EVENT_FIELDS)
+    with session(config.EVENTS_DB) as con:
+        con.execute(f'CREATE TABLE IF NOT EXISTS events (\n    "id" INTEGER PRIMARY KEY AUTOINCREMENT,\n{cols}\n)')
+
+
+def disabled_feeds() -> set[str]:
+    if not config.DB_PATH.exists():
+        return set()
+    with session() as con:
+        con.executescript(SCHEMA)
+        return {r[0] for r in con.execute("SELECT feed FROM feed_state WHERE enabled=0")}
+
+
+def disabled_intelmq_feeds() -> set[str]:
+    from .feeds import FEEDS
+    off = disabled_feeds()
+    return {f.id for f in FEEDS if f.kind == "intelmq" and f.id in off}
+
+
+def now() -> int:
+    return int(time.time())
+
+
+def get_meta(con, key, default=None):
+    row = con.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_meta(con, key, value) -> None:
+    con.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)))
+
+
+def loads(text, default=None):
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return default
