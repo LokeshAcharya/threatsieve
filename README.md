@@ -1,5 +1,7 @@
 # Threatsieve
 
+[![tests](https://github.com/LokeshAcharya/threatsieve/actions/workflows/tests.yml/badge.svg)](https://github.com/LokeshAcharya/threatsieve/actions/workflows/tests.yml)
+
 A threat-intelligence workbench that runs on one Linux machine, with no Docker and no cloud account.
 It collects 33 free feeds, scores every IP, domain, URL, hash and CVE it sees, and tells you **why** it
 reached each verdict. You can look things up, collect them into cases, and export blocklists for your
@@ -51,7 +53,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 42 offline unit tests (`./threatsieve.sh test`).
+- **Tests:** 42 offline unit tests (`./threatsieve.sh test`), run by GitHub Actions on every push.
 
 ***REMOVED***
 
