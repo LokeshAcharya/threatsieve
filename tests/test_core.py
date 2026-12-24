@@ -237,7 +237,7 @@ class ExportTests(unittest.TestCase):
 
     def test_nft_and_ipset_split_families(self):
         nft = exports.render("nft", self.ROWS)
-        self.assertIn("table inet ti_blocklist", nft)
+        self.assertIn("table inet threatsieve_blocklist", nft)
         self.assertIn("2a00:1450::1", nft)
         ipset = exports.render("ipset", self.ROWS)
         self.assertIn("family inet6", ipset)

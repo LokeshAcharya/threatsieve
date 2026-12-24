@@ -23,7 +23,7 @@ FORMATS = {
         "text/plain",
         (
             "Load with: sudo ipset restore -! < threatsieve-blocklist.ipset, then: "
-            "sudo iptables -I INPUT -m set --match-set ti_block src -j DROP"
+            "sudo iptables -I INPUT -m set --match-set threatsieve_block src -j DROP"
         ),
     ),
     "hosts": ("Hosts / Pi-hole", "text/plain", "Domains as 0.0.0.0 entries; add as an adlist in Pi-hole or AdGuard."),
@@ -84,8 +84,8 @@ def _nft(rows):
         return f"    set {name} {{\n        type {typ}\n        flags interval\n        auto-merge{el}\n    }}\n"
 
     return (
-        _header() + "table inet ti_blocklist\ndelete table inet ti_blocklist\n"
-        "table inet ti_blocklist {\n"
+        _header() + "table inet threatsieve_blocklist\ndelete table inet threatsieve_blocklist\n"
+        "table inet threatsieve_blocklist {\n"
         + s("v4", "ipv4_addr", v4)
         + s("v6", "ipv6_addr", v6)
         + "    chain input {\n        type filter hook input priority -10; policy accept;\n"
@@ -97,10 +97,10 @@ def _nft(rows):
 
 def _ipset(rows):
     v4, v6 = _split_nets(rows)
-    out = [_header(), "create ti_block hash:net family inet maxelem 1048576 -exist\nflush ti_block\n"]
-    out += [f"add ti_block {n} -exist\n" for n in v4]
-    out.append("create ti_block6 hash:net family inet6 maxelem 1048576 -exist\nflush ti_block6\n")
-    out += [f"add ti_block6 {n} -exist\n" for n in v6]
+    out = [_header(), "create threatsieve_block hash:net family inet maxelem 1048576 -exist\nflush threatsieve_block\n"]
+    out += [f"add threatsieve_block {n} -exist\n" for n in v4]
+    out.append("create threatsieve_block6 hash:net family inet6 maxelem 1048576 -exist\nflush threatsieve_block6\n")
+    out += [f"add threatsieve_block6 {n} -exist\n" for n in v6]
     return "".join(out)
 
 
