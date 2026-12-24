@@ -62,7 +62,10 @@ SERVICES = {
     "abuseipdb": {
         "name": "AbuseIPDB",
         "signup": "https://www.abuseipdb.com/register",
-        "about": "Crowd-sourced abuse reports for IPs. Free: 1,000 checks/day and the blacklist (IPs at 100 % confidence, up to 10,000) 5×/day.",
+        "about": (
+            "Crowd-sourced abuse reports for IPs. Free: 1,000 checks/day and the blacklist "
+            "(IPs at 100 % confidence, up to 10,000) 5×/day."
+        ),
         "lookups": ["abuseipdb"],
     },
     "otx": {
@@ -74,7 +77,11 @@ SERVICES = {
     "greynoise": {
         "name": "GreyNoise",
         "signup": "https://viz.greynoise.io/",
-        "about": "Tells internet-wide scanners (often harmless) from targeted attackers. Without a key: about 10 lookups/day. A free key gives 50/week, but GreyNoise only gives keys to accounts with a work e-mail (not Gmail, Outlook, ProtonMail…).",
+        "about": (
+            "Tells internet-wide scanners (often harmless) from targeted attackers. "
+            "Without a key: about 10 lookups/day. A free key gives 50/week, but GreyNoise only gives keys "
+            "to accounts with a work e-mail (not Gmail, Outlook, ProtonMail…)."
+        ),
         "lookups": ["greynoise"],
     },
     "crowdsec": {
@@ -86,13 +93,19 @@ SERVICES = {
     "virustotal": {
         "name": "VirusTotal",
         "signup": "https://www.virustotal.com/gui/join-us",
-        "about": "70+ antivirus engines for hashes, URLs, domains and IPs. Free: 4 lookups/minute, 500/day; non-commercial use.",
+        "about": (
+            "70+ antivirus engines for hashes, URLs, domains and IPs. "
+            "Free: 4 lookups/minute, 500/day; non-commercial use."
+        ),
         "lookups": ["virustotal"],
     },
     "urlscan": {
         "name": "urlscan.io",
         "signup": "https://urlscan.io/user/signup",
-        "about": "Past scans and screenshots of websites. Works without a key at lower limits; your account page shows your exact quota.",
+        "about": (
+            "Past scans and screenshots of websites. Works without a key at lower limits; "
+            "your account page shows your exact quota."
+        ),
         "lookups": ["urlscan"],
     },
     "pulsedive": {

@@ -14,6 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      # Same ruff version as used locally; settings in ruff.toml.
+      - name: Lint (ruff check)
+        run: uvx ruff@0.17.8 check --output-format=github threatsieve tests
+
+      - name: Formatting (ruff format)
+        run: uvx ruff@0.17.8 format --check threatsieve tests
+
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

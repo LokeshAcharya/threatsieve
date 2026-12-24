@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ipaddress
-from pathlib import Path
 import re
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 TYPES = ("ip", "cidr", "domain", "url", "md5", "sha1", "sha256", "cve", "asn", "email")
@@ -22,19 +22,19 @@ TYPE_LABELS = {
 }
 
 _REFANG = [
-    (re.compile(r"\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)", re.I), "."),
+    (re.compile(r"\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)", re.IGNORECASE), "."),
     (re.compile(r"\[:\]"), ":"),
     (re.compile(r"\[/\]"), "/"),
-    (re.compile(r"\[@\]|\[at\]|\(at\)", re.I), "@"),
-    (re.compile(r"\bhxxp", re.I), "http"),
-    (re.compile(r"\bh\[tt\]p", re.I), "http"),
-    (re.compile(r"\bfxp", re.I), "ftp"),
+    (re.compile(r"\[@\]|\[at\]|\(at\)", re.IGNORECASE), "@"),
+    (re.compile(r"\bhxxp", re.IGNORECASE), "http"),
+    (re.compile(r"\bh\[tt\]p", re.IGNORECASE), "http"),
+    (re.compile(r"\bfxp", re.IGNORECASE), "ftp"),
 ]
 
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
 _DOMAIN = re.compile(r"^(?=.{1,253}$)(?:(?!-)[a-z0-9_-]{1,63}(?<!-)\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
-_CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.I)
-_ASN = re.compile(r"^AS(\d{1,10})$", re.I)
+_CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.IGNORECASE)
+_ASN = re.compile(r"^AS(\d{1,10})$", re.IGNORECASE)
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,63})$")
 # File extensions that look like TLDs in free text; skipped by the text extractor.
 _FILE_EXT = {
@@ -139,8 +139,7 @@ def detect(raw: str) -> tuple[str, str] | None:
 
 def norm_domain(v: str) -> str | None:
     d = v.strip().rstrip(".").lower()
-    if d.startswith("*."):
-        d = d[2:]
+    d = d.removeprefix("*.")
     try:
         d = d.encode("idna").decode("ascii") if any(ord(c) > 127 for c in d) else d
     except UnicodeError:
@@ -221,7 +220,7 @@ _TOKEN = re.compile(
     r"|(?:[A-Za-z0-9._%+-]+(?:@|\[at\]|\[@\])[A-Za-z0-9.-]+(?:\.|\[\.\])[A-Za-z]{2,63})"
     r"|(?:\bAS\d{1,10}\b)"
     r"|(?:\b(?:[A-Za-z0-9_-]{1,63}(?:\.|\[\.\]|\(\.\)))+[A-Za-z]{2,63}\b)",
-    re.I,
+    re.IGNORECASE,
 )
 
 

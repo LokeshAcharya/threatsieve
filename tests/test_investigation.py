@@ -11,7 +11,7 @@ if "THREATSIEVE_VAR" not in os.environ:
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import cases, config, db, graph, misp, store  # noqa: E402
+from threatsieve import cases, config, db, graph, misp, store
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -158,11 +158,12 @@ class MispTests(unittest.TestCase):
         self.assertEqual(types["203.0.113.5"], ("ip-src", "Network activity", True))  # attacker
         self.assertEqual(types["203.0.113.6"], ("ip-dst", "Network activity", True))  # C2 infrastructure
         self.assertEqual(types["CVE-2024-3400"], ("vulnerability", "External analysis", False))
-        self.assertNotIn("Tag", [a for a in e["Attribute"] if a["value"] == "CVE-2024-3400"][0])
+        self.assertNotIn("Tag", next(a for a in e["Attribute"] if a["value"] == "CVE-2024-3400"))
         m = misp.manifest_entry(ev)[e["uuid"]]
         self.assertEqual(set(m), {"Orgc", "Tag", "info", "date", "analysis", "threat_level_id", "timestamp"})
         self.assertIsInstance(m["timestamp"], int)  # ints in the manifest
-        self.assertIn(f"{hashlib.md5(b'203.0.113.5').hexdigest()},{e['uuid']}", misp.hash_lines(ev))
+        md5 = hashlib.md5(b"203.0.113.5", usedforsecurity=False).hexdigest()
+        self.assertIn(f"{md5},{e['uuid']}", misp.hash_lines(ev))
         # stable ids: the same input gives the same uuids (MISP updates instead of duplicating)
         self.assertEqual(misp.event("t", "test", "2027-01-15", rows)["Event"]["uuid"], e["uuid"])
 

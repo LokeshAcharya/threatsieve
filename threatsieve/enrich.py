@@ -8,12 +8,12 @@ normalised "card" for the GUI, and optionally a score contribution stored as a v
 from __future__ import annotations
 
 import base64
-import time
-import threading
 import json
 import logging
+import threading
+import time
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -131,6 +131,9 @@ AUTO = {"internetdb", "otx", "abuseipdb", "threatfox", "urlhaus", "malwarebazaar
 KEY_NAME = {"threatfox": "abusech", "urlhaus": "abusech", "malwarebazaar": "abusech"}
 
 
+OTX_PAGE_TYPES = {"ip", "domain", "url", "cve"}  # other types use the /file/ page
+
+
 def key_for(p: Provider) -> str:
     return config.api_key(KEY_NAME.get(p.id, p.id))
 
@@ -141,7 +144,7 @@ def applicable(type_: str) -> list[Provider]:
 
 # ---------- quota ----------
 def _period_key(period: str) -> str:
-    d = datetime.now(timezone.utc).date()
+    d = datetime.now(UTC).date()
     if period == "week":
         y, w, _ = d.isocalendar()
         return f"{y}-W{w:02d}"
@@ -233,9 +236,7 @@ def _is_hostname(d: str) -> bool:
     parts = d.split(".")
     if len(parts) <= 2:
         return False
-    if len(parts) == 3 and len(parts[-1]) == 2 and len(parts[-2]) <= 3:
-        return False
-    return True
+    return not (len(parts) == 3 and len(parts[-1]) == 2 and len(parts[-2]) <= 3)
 
 
 def _call(p: Provider, type_: str, value: str, key: str, client: httpx.Client) -> tuple[int, dict]:
@@ -632,7 +633,7 @@ def _link(p: Provider, type_: str, value: str) -> str | None:
         "abuseipdb": f"https://www.abuseipdb.com/check/{v}",
         "greynoise": f"https://viz.greynoise.io/ip/{v}",
         "crowdsec": f"https://app.crowdsec.net/cti/{v}",
-        "otx": f"https://otx.alienvault.com/indicator/{ {'ip': 'ip', 'domain': 'domain', 'url': 'url', 'cve': 'cve'}.get(type_, 'file') }/{v}",
+        "otx": f"https://otx.alienvault.com/indicator/{type_ if type_ in OTX_PAGE_TYPES else 'file'}/{v}",
         "virustotal": f"https://www.virustotal.com/gui/search/{v}",
         "urlscan": f"https://urlscan.io/search/#{v}",
         "pulsedive": f"https://pulsedive.com/indicator/?ioc={base64.b64encode(value.encode()).decode()}",
@@ -658,4 +659,4 @@ def ago(ts: int | None) -> str:
 
 
 def utc(ts: int | None) -> str:
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if ts else "–"
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M UTC") if ts else "–"

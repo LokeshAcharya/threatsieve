@@ -7,7 +7,8 @@ import sqlite3
 import time
 
 from . import config, ioc, scoring
-from .db import loads, now as _now
+from .db import loads
+from .db import now as _now
 
 
 def upsert_indicator(con: sqlite3.Connection, type_: str, value: str, seen: int) -> int:
@@ -127,12 +128,14 @@ def rescore(con, ids: list[int] | None = None, batch: int = 5000) -> int:
         inds = {
             r["id"]: r
             for r in con.execute(
-                f"SELECT id,type,value,host,score,verdict,tags FROM indicator WHERE id IN ({marks})", chunk
+                f"SELECT id,type,value,host,score,verdict,tags FROM indicator WHERE id IN ({marks})",  # noqa: S608 - bound params only
+                chunk,
             )
         }
         sights: dict[int, list] = {}
         for r in con.execute(
-            f"SELECT indicator_id,feed,category,last_seen,detail FROM sighting WHERE indicator_id IN ({marks})", chunk
+            f"SELECT indicator_id,feed,category,last_seen,detail FROM sighting WHERE indicator_id IN ({marks})",  # noqa: S608 - bound params only
+            chunk,
         ):
             sights.setdefault(r[0], []).append({"feed": r[1], "category": r[2], "last_seen": r[3], "detail": r[4]})
         updates = []

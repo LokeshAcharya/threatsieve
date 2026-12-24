@@ -153,7 +153,7 @@ def setup() -> None:
 
 def ctl(*args: str, check: bool = True, timeout: int = 300) -> subprocess.CompletedProcess:
     cmd = [str(Path(sys.executable).parent / "intelmqctl"), *args]
-    return subprocess.run(cmd, env=env(), capture_output=True, text=True, timeout=timeout, check=check)
+    return subprocess.run(cmd, env=env(), capture_output=True, text=True, timeout=timeout, check=check)  # noqa: S603 - fixed argv, no shell
 
 
 def bot_ids_for_feed(feed_id: str) -> list[str]:

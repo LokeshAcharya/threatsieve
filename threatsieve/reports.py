@@ -14,11 +14,12 @@ import hashlib
 import html
 import json
 import logging
+import pyexpat
 import re
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from email.utils import parsedate_to_datetime
 from datetime import datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -45,11 +46,12 @@ _IOC_HEADING = re.compile(r"(?i)\b(indicators? of compromise|iocs?|indicators|ne
 # A heading that ends an IOC section (the references / detection content that usually follows it).
 _STOP_HEADING = re.compile(
     r"(?i)^\s*(references?|sources?|further reading|related(?: (?:articles|posts|reading|content))?|read more|"
-    r"(?:mitre )?att&ck(?: (?:techniques|mapping|matrix|ttps))?|mitre|ttps|detections?|detection (?:rules|opportunities|logic)|"
+    r"(?:mitre )?att&ck(?: (?:techniques|mapping|matrix|ttps))?|mitre|ttps|"
+    r"detections?|detection (?:rules|opportunities|logic)|"
     r"hunting(?: queries)?|yara(?: rules?)?|sigma(?: rules?)?|snort|suricata|acknowledg\w*|about (?:the )?authors?|"
     r"conclusions?|summary|recommendations?|mitigations?|protections?|appendix|share this|tags?|credits)\s*:?\s*$"
 )
-_DEFANG = re.compile(r"\[\.\]|\(\.\)|\[dot\]|hxxp|\[:\]|\[://\]", re.I)
+_DEFANG = re.compile(r"\[\.\]|\(\.\)|\[dot\]|hxxp|\[:\]|\[://\]", re.IGNORECASE)
 _ATTACK = re.compile(r"\b(T1\d{3}(?:\.\d{3})?)\b")
 # Domain-looking file names ("payload.zip", "run.ps1") are not domains.
 _FILE_TLDS = {
@@ -97,7 +99,8 @@ def extract_iocs(text: str, own_host: str, allow) -> list[tuple[str, str]]:
     Rules: hashes and CVE ids anywhere; defanged values anywhere; plain IPs/domains/URLs only inside an
     "Indicators of compromise" section, which ends at the next References / ATT&CK / Detection heading.
     Never: links to security-vendor and reference sites (MISP warninglist security-provider-blogpost) except
-    payload downloads (some authors defang every link), known false-positive hashes (MISP ti-falsepositives / empty-hashes), private addresses, the
+    payload downloads (some authors defang every link), known false-positive hashes
+    (MISP ti-falsepositives / empty-hashes), private addresses, the
     blog's own domain, top-list domains unless defanged, and file names that look like domains."""
     first_third = len(text) // 3  # IOC headings in the first third are usually a table of contents
     out, seen = [], set()
@@ -119,11 +122,11 @@ def extract_iocs(text: str, own_host: str, allow) -> list[tuple[str, str]]:
                     continue
             elif t == "cve":
                 pass
-            elif not (in_ioc or defanged):
-                continue
-            elif t == "ip" and not ioc.is_public_ip(v):
-                continue
-            elif t == "cidr" and not ioc.is_public_net(v):
+            elif (
+                not (in_ioc or defanged)
+                or (t == "ip" and not ioc.is_public_ip(v))
+                or (t == "cidr" and not ioc.is_public_net(v))
+            ):
                 continue
             elif t in ("domain", "url"):
                 host = v if t == "domain" else ioc.url_host(v)
@@ -154,8 +157,35 @@ def attack_ids(text: str) -> list[str]:
     return sorted(set(_ATTACK.findall(text)))
 
 
+def _drop_orphans(con, ids: list[int]) -> None:
+    """Delete indicators that no feed lists any more (after their report sightings were removed)."""
+    marks = ",".join("?" * len(ids))  # only "?" placeholders go into the SQL text; values are bound
+    con.execute(
+        f"""DELETE FROM indicator WHERE id IN ({marks}) AND NOT EXISTS
+            (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)""",  # noqa: S608 - bound params only
+        ids,
+    )
+
+
+def _refuse_entities(*_args) -> None:
+    raise ET.ParseError("XML entity declarations are not allowed")
+
+
+def parse_xml(xml_bytes: bytes) -> ET.Element:
+    """Parse untrusted XML (RSS/Atom from the internet).
+
+    Entity-expansion and external-entity attacks need an <!ENTITY> declaration, which comes before the
+    document body; a first expat pass refuses any, as defusedxml does. No real feed declares entities.
+    https://docs.python.org/3/library/xml.html#xml-vulnerabilities
+    """
+    check = pyexpat.ParserCreate()
+    check.EntityDeclHandler = _refuse_entities
+    check.Parse(xml_bytes, True)
+    return ET.fromstring(xml_bytes)  # noqa: S314 - checked above: no entity declarations
+
+
 def _items(xml_bytes: bytes):
-    root = ET.fromstring(xml_bytes)
+    root = parse_xml(xml_bytes)
     for it in root.findall(".//item"):
         yield {
             "title": (it.findtext("title") or "").strip(),
@@ -174,7 +204,7 @@ def _items(xml_bytes: bytes):
 
 
 def _ts(date_text: str) -> int:
-    for parse in (lambda s: parsedate_to_datetime(s), lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))):
+    for parse in (parsedate_to_datetime, datetime.fromisoformat):
         try:
             return int(parse(date_text.strip()).timestamp())
         except (TypeError, ValueError, IndexError):
@@ -207,7 +237,7 @@ def run(con) -> tuple[int, str | None, bytes]:
                 r = client.get(src[2])
                 r.raise_for_status()
                 return src, list(_items(r.content))
-            except Exception as exc:  # one bad feed must not stop the others
+            except Exception as exc:  # noqa: BLE001 - one bad feed must not stop the others
                 return src, exc
 
         with ThreadPoolExecutor(4) as pool:
@@ -338,7 +368,7 @@ def technique_names(con, ids) -> list[dict]:
         return []
     wanted = sorted(set(ids) | {i.split(".")[0] for i in ids})
     marks = ",".join("?" * len(wanted))
-    known = {r["id"]: r for r in con.execute(f"SELECT * FROM attack_technique WHERE id IN ({marks})", wanted)}
+    known = {r["id"]: r for r in con.execute(f"SELECT * FROM attack_technique WHERE id IN ({marks})", wanted)}  # noqa: S608 - bound params only
     out = []
     for i in ids:
         r = known.get(i)
@@ -381,12 +411,7 @@ def clean_existing(con) -> dict:
                    WHERE ri.report_id=report.id AND ri.type<>'cve')""")
     if ids:
         store.rescore(con, ids)
-        con.execute(
-            """DELETE FROM indicator WHERE id IN (%s) AND NOT EXISTS
-                       (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)"""
-            % ",".join("?" * len(ids)),
-            ids,
-        )
+        _drop_orphans(con, ids)
     return {"removed": len(bad), "examples": [v for _, v in bad[:12]]}
 
 
@@ -410,7 +435,7 @@ def rescan(con) -> dict:
                 r = client.get(src[2])
                 r.raise_for_status()
                 return src, list(_items(r.content))
-            except Exception:
+            except Exception:  # noqa: BLE001 - one bad feed must not stop the rescan
                 return src, []
 
         with ThreadPoolExecutor(4) as pool:
@@ -474,11 +499,6 @@ def rescan(con) -> dict:
     if touched:
         store.rescore(con, list(touched))
         ids = list(touched)
-        con.execute(
-            """DELETE FROM indicator WHERE id IN (%s) AND NOT EXISTS
-                       (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)"""
-            % ",".join("?" * len(ids)),
-            ids,
-        )
+        _drop_orphans(con, ids)
     after = con.execute("SELECT count(*) FROM report_ioc WHERE type<>'cve'").fetchone()[0]
     return {"reports": redone, "unreachable": skipped, "iocs_before": before, "iocs_after": after}

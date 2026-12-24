@@ -4,7 +4,8 @@ security-provider-blogpost : hostnames of security vendors / reference sites (at
                              virustotal.com, github.com, …). Links to them in a report are references, not IOCs.
 ti-falsepositives, common-ioc-false-positive, empty-hashes : hashes that often appear in IOC lists but are benign.
 
-The bundled copy is threatsieve/data/warninglists.json; the "misp-warninglists" reference feed refreshes var/warninglists.json.
+The bundled copy is threatsieve/data/warninglists.json;
+the "misp-warninglists" reference feed refreshes var/warninglists.json.
 """
 
 from __future__ import annotations

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import threading
 import time
 
@@ -22,7 +23,7 @@ def bot_status(max_age: float = 10.0) -> dict:
         try:
             r = intelmq_conf.ctl("--type", "json", "status", check=False, timeout=60)
             data = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
-        except Exception:
+        except (OSError, subprocess.SubprocessError, ValueError):  # not installed, timed out, bad JSON
             data = {}
         _status_cache.update(t=time.monotonic(), data=data)
         return data

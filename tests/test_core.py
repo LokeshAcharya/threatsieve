@@ -7,11 +7,12 @@ import json
 import os
 import tempfile
 import unittest
+from typing import ClassVar
 
 _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
 os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import collectors, config, db, exports, ioc, scoring, store  # noqa: E402
+from threatsieve import collectors, config, db, exports, ioc, scoring, store
 
 assert str(config.VAR) == _TMP.name, "tests must not run against the real var/ folder"
 db.init()
@@ -83,7 +84,7 @@ class ScoringTests(unittest.TestCase):
 
     def test_allowlist_cap_and_override(self):
         weak = [self.s("blocklistde-all")]
-        v, verdict, _ = scoring.score("domain", weak, NOW, allowlisted=True)
+        v, _verdict, _ = scoring.score("domain", weak, NOW, allowlisted=True)
         self.assertLessEqual(v, 15)
         strong = [self.s("abusech-urlhaus", "malware"), self.s("openphish", "phishing")]
         v2, _, _ = scoring.score("domain", strong, NOW, allowlisted=True)
@@ -190,18 +191,18 @@ class KeyedFeedTests(unittest.TestCase):
 
 
 class ExportTests(unittest.TestCase):
-    ROWS = [
-        dict(
-            id=i,
-            type=t,
-            value=v,
-            score=90,
-            verdict="malicious",
-            tags=tg,
-            first_seen=NOW - 86400,
-            last_seen=NOW,
-            feeds="test",
-        )
+    ROWS: ClassVar[list[dict]] = [
+        {
+            "id": i,
+            "type": t,
+            "value": v,
+            "score": 90,
+            "verdict": "malicious",
+            "tags": tg,
+            "first_seen": NOW - 86400,
+            "last_seen": NOW,
+            "feeds": "test",
+        }
         for i, (t, v, tg) in enumerate(
             [
                 ("ip", "45.9.148.10", '["c2"]'),

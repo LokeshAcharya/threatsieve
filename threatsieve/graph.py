@@ -56,7 +56,7 @@ def neighbours(con, type_: str, value: str) -> list[dict]:
                               AND value<>? ORDER BY score DESC LIMIT 12""",
             (prefix + "%", value),
         ).fetchall()
-        add(f"same /24", [dict(r) for r in same])
+        add("same /24", [dict(r) for r in same])
     if type_ == "domain":
         urls = con.execute(
             """SELECT type, value, score, verdict FROM indicator WHERE type='url' AND (host=? OR host LIKE ?)
@@ -103,7 +103,8 @@ def neighbours(con, type_: str, value: str) -> list[dict]:
         }
         for fam in [f for f in fams if f][:2]:
             sib = con.execute(
-                """SELECT DISTINCT i.type, i.value, i.score, i.verdict FROM sighting s JOIN indicator i ON i.id=s.indicator_id
+                """SELECT DISTINCT i.type, i.value, i.score, i.verdict
+                   FROM sighting s JOIN indicator i ON i.id=s.indicator_id
                    WHERE json_extract(s.detail,'$.malware')=? AND i.id<>? ORDER BY i.score DESC LIMIT 10""",
                 (fam, iid),
             ).fetchall()

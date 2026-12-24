@@ -56,7 +56,7 @@ def all_cases(con, status: str = "") -> list[dict]:
                    (SELECT count(*) FROM case_item i JOIN indicator d ON d.type=i.type AND d.value=i.value
                      WHERE i.case_id=c.id AND d.verdict='malicious') AS n_mal,
                    (SELECT count(*) FROM case_event e WHERE e.case_id=c.id AND e.kind='note') AS n_notes
-            FROM case_file c {where} ORDER BY (c.status='open') DESC, c.updated DESC""",
+            FROM case_file c {where} ORDER BY (c.status='open') DESC, c.updated DESC""",  # noqa: S608 - bound params only
             args,
         )
     ]

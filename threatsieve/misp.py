@@ -1,7 +1,8 @@
 """MISP feed output, so a MISP instance can subscribe to this tool ("Add feed" → source format "MISP Feed").
 
 Format, taken from MISP's own code and checked against CIRCL's public OSINT feed:
-  manifest.json  {event_uuid: {Orgc, Tag, info, date, analysis, threat_level_id, timestamp}}   (PyMISP MISPEvent.manifest)
+  manifest.json  {event_uuid: {Orgc, Tag, info, date, analysis, threat_level_id, timestamp}}
+                 (PyMISP MISPEvent.manifest)
   hashes.csv     "<md5 of attribute value>,<event_uuid>" per line                         (PyMISP feed_meta_generator)
   <uuid>.json    {"Event": {...}} with the fields of PyMISP MISPEvent/MISPAttribute._fields_for_feed;
                  integers are written as strings inside events (PyMISP _int_to_str), as ints in the manifest.
@@ -16,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .exports import _stable_uuid4
 from .feeds import CATEGORY_LABELS
@@ -51,7 +52,7 @@ def _misp_type(t: str, tags: list[str]) -> tuple[str, str] | None:
 
 
 def _iso(ts: int) -> str:
-    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
+    return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds")
 
 
 def attribute(row: dict, event_key: str, comment: str = "") -> dict | None:
@@ -132,12 +133,16 @@ def manifest_entry(ev: dict) -> dict:
 
 def hash_lines(ev: dict) -> list[str]:
     e = ev["Event"]
-    return [f"{hashlib.md5(a['value'].encode()).hexdigest()},{e['uuid']}" for a in e.get("Attribute", [])]
+    # MD5 because the MISP feed format specifies it: a lookup key for correlation, not a security control
+    return [
+        f"{hashlib.md5(a['value'].encode(), usedforsecurity=False).hexdigest()},{e['uuid']}"
+        for a in e.get("Attribute", [])
+    ]
 
 
 # ---------- the daily feed ----------
 def _day_bounds(day: str) -> tuple[int, int]:
-    start = int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+    start = int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=UTC).timestamp())
     return start, start + 86400
 
 
@@ -154,7 +159,7 @@ def day_rows(con, day: str, min_score: int) -> list[dict]:
         for r in con.execute(
             f"""SELECT type, value, score, verdict, tags, first_seen, last_seen FROM indicator
             WHERE first_seen >= ? AND first_seen < ? AND score >= ? AND type IN ({marks})
-            ORDER BY score DESC LIMIT 50000""",
+            ORDER BY score DESC LIMIT 50000""",  # noqa: S608 - bound params only
             (lo, hi, min_score, *FEED_TYPES),
         )
     ]

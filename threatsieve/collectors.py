@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
@@ -165,9 +165,9 @@ def _asndrop(con, body: bytes) -> tuple[int, str | None]:
             ids.append(iid)
             n += 1
         store.rescore(con, ids)
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return n, (datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if ts else None)
+    return n, (datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M UTC") if ts else None)
 
 
 def _tor(con, body: bytes) -> tuple[int, str | None]:
@@ -346,7 +346,7 @@ def _otx_run(con) -> tuple[int, str | None, bytes]:
     key = config.api_key("otx")
     if not key:
         raise MissingKey()
-    since = db.get_meta(con, "otx:since") or datetime.fromtimestamp(db.now() - 30 * 86400, timezone.utc).strftime(
+    since = db.get_meta(con, "otx:since") or datetime.fromtimestamp(db.now() - 30 * 86400, UTC).strftime(
         "%Y-%m-%dT%H:%M:%S"
     )
     url = "https://otx.alienvault.com/api/v1/pulses/subscribed"
@@ -488,8 +488,9 @@ def _reports_run(con):
 
 
 def _warninglists_run(con):
-    from . import warninglists
     import hashlib
+
+    from . import warninglists
 
     with httpx.Client(timeout=60, follow_redirects=True, headers={"User-Agent": UA}) as client:
 
@@ -571,7 +572,7 @@ def run(feed_id: str, force: bool = False) -> dict:
         _record(con, feed_id, ok=True, count=count, body=body, source_date=source_date)
         log.info("collected %s: %s items", feed_id, count)
         return {"feed": feed_id, "status": "ok", "items": count}
-    except Exception as exc:  # recorded and shown on the Feeds page
+    except Exception as exc:  # noqa: BLE001 - recorded and shown on the Feeds page
         msg = f"{type(exc).__name__}: {exc}"[:300]
         log.warning("collector %s failed: %s", feed_id, msg)
         _record(con, feed_id, ok=False, error=msg)

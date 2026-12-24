@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import signal
 import threading
@@ -28,11 +29,13 @@ from . import (
     health,
     ioc,
     misp,
+    reports,
     scoring,
     store,
-    reports,
 )
 from .feeds import CATEGORY_LABELS, FEEDS, FEEDS_BY_ID
+
+log = logging.getLogger("threatsieve.web")
 
 HERE = Path(__file__).parent
 app = FastAPI(title="threatsieve", docs_url=None, redoc_url=None, openapi_url=None)
@@ -132,7 +135,8 @@ def _dashboard_data() -> dict:
             )
         ]
         cats = q(
-            """SELECT category, count(DISTINCT indicator_id) FROM sighting WHERE last_seen>=? AND feed NOT LIKE 'enrich:%'
+            """SELECT category, count(DISTINCT indicator_id) FROM sighting
+               WHERE last_seen>=? AND feed NOT LIKE 'enrich:%'
                     GROUP BY category ORDER BY 2 DESC""",
             active_since,
         ).fetchall()
@@ -157,22 +161,23 @@ def _dashboard_data() -> dict:
         kev = [
             dict(r)
             for r in q(
-                "SELECT cve,vendor,product,name,date_added,ransomware FROM kev ORDER BY date_added DESC, cve DESC LIMIT 6"
+                "SELECT cve,vendor,product,name,date_added,ransomware FROM kev "
+                "ORDER BY date_added DESC, cve DESC LIMIT 6"
             )
         ]
         kev_total = q("SELECT count(*) FROM kev").fetchone()[0]
-    data = dict(
-        total=total,
-        verdicts=verdicts,
-        new24=new24,
-        new_mal=new_mal,
-        cats=cats,
-        types=types,
-        top_asn=top_asn,
-        kev=kev,
-        kev_total=kev_total,
-        sample_size=len(top_ips),
-    )
+    data = {
+        "total": total,
+        "verdicts": verdicts,
+        "new24": new24,
+        "new_mal": new_mal,
+        "cats": cats,
+        "types": types,
+        "top_asn": top_asn,
+        "kev": kev,
+        "kev_total": kev_total,
+        "sample_size": len(top_ips),
+    }
     _dash_cache.update(t=time.monotonic(), data=data)
     return data
 
@@ -215,7 +220,8 @@ def search(request: Request, q: str = ""):
             rows = [
                 dict(r)
                 for r in con.execute(
-                    "SELECT type,value,score,verdict,last_seen FROM indicator WHERE value LIKE ? ORDER BY score DESC LIMIT 100",
+                    "SELECT type,value,score,verdict,last_seen FROM indicator "
+                    "WHERE value LIKE ? ORDER BY score DESC LIMIT 100",
                     (f"%{q}%",),
                 )
             ]
@@ -343,7 +349,8 @@ def indicator(request: Request, type_: str, value: str):
         in_reports = [
             dict(r)
             for r in con.execute(
-                """SELECT r.id, r.title, r.link, r.source, r.published FROM report_ioc ri JOIN report r ON r.id=ri.report_id
+                """SELECT r.id, r.title, r.link, r.source, r.published
+                   FROM report_ioc ri JOIN report r ON r.id=ri.report_id
                WHERE ri.type=? AND ri.value=? ORDER BY r.published DESC LIMIT 10""",
                 (type_, value),
             )
@@ -468,11 +475,12 @@ def reports_page(request: Request, source: str = "", q: str = "", page_no: int =
         args.append(f"%{q}%")
     w = ("WHERE " + " AND ".join(where)) if where else ""
     with db.session() as con:
-        total = con.execute(f"SELECT count(*) FROM report {w}", args).fetchone()[0]
+        total = con.execute(f"SELECT count(*) FROM report {w}", args).fetchone()[0]  # noqa: S608 - bound params only
         rows = [
             dict(r)
             for r in con.execute(
-                f"SELECT * FROM report {w} ORDER BY published DESC LIMIT ? OFFSET ?", (*args, per, (page_no - 1) * per)
+                f"SELECT * FROM report {w} ORDER BY published DESC LIMIT ? OFFSET ?",  # noqa: S608 - bound params only
+                (*args, per, (page_no - 1) * per),
             )
         ]
         for r in rows:
@@ -622,12 +630,12 @@ def indicators(
     per = 100
     page_no = max(1, page_no)
     with db.session() as con:
-        total = con.execute(f"SELECT count(*) FROM indicator i WHERE {' AND '.join(where)}", args).fetchone()[0]
+        total = con.execute(f"SELECT count(*) FROM indicator i WHERE {' AND '.join(where)}", args).fetchone()[0]  # noqa: S608 - bound params only
         rows = [
             dict(r)
             for r in con.execute(
                 f"""SELECT i.*, (SELECT count(*) FROM sighting s WHERE s.indicator_id=i.id) AS nfeeds
-                FROM indicator i WHERE {" AND ".join(where)} ORDER BY {order} LIMIT ? OFFSET ?""",
+                FROM indicator i WHERE {" AND ".join(where)} ORDER BY {order} LIMIT ? OFFSET ?""",  # noqa: S608 - bound params only
                 (*args, per, (page_no - 1) * per),
             )
         ]
@@ -689,7 +697,8 @@ def kev_page(request: Request, q: str = "", ransomware: int = 0):
         rows = [
             dict(r)
             for r in con.execute(
-                f"SELECT * FROM kev WHERE {' AND '.join(where)} ORDER BY date_added DESC, cve DESC LIMIT 300", args
+                f"SELECT * FROM kev WHERE {' AND '.join(where)} ORDER BY date_added DESC, cve DESC LIMIT 300",  # noqa: S608 - bound params only
+                args,
             )
         ]
         total = con.execute("SELECT count(*) FROM kev").fetchone()[0]
@@ -959,7 +968,8 @@ def _watch_matches(limit: int | None = None) -> list[dict]:
                     hits = [
                         dict(x)
                         for x in con.execute(
-                            """SELECT type,value,score,verdict FROM indicator WHERE type='ip' AND net_start BETWEEN ? AND ?
+                            """SELECT type,value,score,verdict FROM indicator
+                               WHERE type='ip' AND net_start BETWEEN ? AND ?
                            AND score>0 ORDER BY score DESC LIMIT 50""",
                             (s, e),
                         )
@@ -997,8 +1007,8 @@ def _watch_hit_count() -> int:
     if time.monotonic() - _watch_cache["t"] > 30:
         try:
             _watch_cache.update(t=time.monotonic(), n=sum(1 for m in _watch_matches() if m["hits"]))
-        except Exception:
-            pass
+        except Exception:  # the sidebar badge must never break a page; logged with its traceback
+            log.warning("watchlist hit count failed", exc_info=True)
     return _watch_cache["n"]
 
 

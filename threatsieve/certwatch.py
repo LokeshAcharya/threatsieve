@@ -31,7 +31,8 @@ status = {"state": "off", "detail": "", "since": None, "seen": 0, "matched": 0}
 # release's checksums.txt). Started only while the watch is on and points at the local address.
 LOCAL_BIN = config.ROOT / ".local" / "bin" / "certstream-server-go"
 LOCAL_DIR = config.VAR / "certstream"
-LOCAL_CONFIG = """# written by threatsieve/certwatch.py; config keys checked against certstream-server-go internal/config
+LOCAL_CONFIG = """# written by threatsieve/certwatch.py
+# config keys checked against certstream-server-go internal/config
 webserver:
   listen_addr: "127.0.0.1"
   listen_port: 8803
@@ -68,18 +69,21 @@ def _ensure_local_server() -> str | None:
     if _server and _server.poll() is None:
         return None
     if not LOCAL_BIN.exists():
-        return "The local CertStream server is not installed. Run ./threatsieve.sh certstream once, or enter another server address."
+        return (
+            "The local CertStream server is not installed. "
+            "Run ./threatsieve.sh certstream once, or enter another server address."
+        )
     LOCAL_DIR.mkdir(parents=True, exist_ok=True)
     cfg = LOCAL_DIR / "config.yaml"
     cfg.write_text(LOCAL_CONFIG)
-    logf = open(config.LOG_DIR / "certstream.log", "ab")
-    _server = subprocess.Popen(
-        [str(LOCAL_BIN), "--config", str(cfg)],
-        cwd=LOCAL_DIR,
-        stdout=logf,
-        stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL,
-    )
+    with open(config.LOG_DIR / "certstream.log", "ab") as logf:  # the child keeps its own copy of the handle
+        _server = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            [str(LOCAL_BIN), "--config", str(cfg)],
+            cwd=LOCAL_DIR,
+            stdout=logf,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+        )
     log.info("started local certstream-server-go (pid %s)", _server.pid)
     time.sleep(3)  # give it a moment to bind before the client connects
     return None
@@ -193,7 +197,7 @@ async def _listen(url: str, match, stop: threading.Event) -> None:
                     match = matcher(s.get("certwatch_keywords") or [], s.get("allowlist_extra") or [])
                 try:
                     raw = await asyncio.wait_for(ws.recv(), timeout=5)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
                 try:
                     msg = json.loads(raw)
@@ -231,7 +235,7 @@ def _loop() -> None:
         try:
             asyncio.run(_listen(url, matcher(kws, s.get("allowlist_extra") or []), _stop))
             backoff = 5
-        except Exception as exc:  # unreachable server, dropped connection…
+        except Exception as exc:  # noqa: BLE001 - unreachable server, dropped connection…: retry with backoff
             status.update(state="error", detail=f"{url}: {type(exc).__name__}: {exc}"[:240], since=db.now())
             log.warning("cert watch: %s", status["detail"])
             _stop.wait(backoff)
@@ -258,7 +262,8 @@ def recent(con, limit: int = 50) -> list[dict]:
     return [
         dict(r)
         for r in con.execute(
-            """SELECT i.value, i.score, i.verdict, s.first_seen, s.detail FROM sighting s JOIN indicator i ON i.id=s.indicator_id
+            """SELECT i.value, i.score, i.verdict, s.first_seen, s.detail
+               FROM sighting s JOIN indicator i ON i.id=s.indicator_id
            WHERE s.feed=? ORDER BY s.first_seen DESC LIMIT ?""",
             (FEED, limit),
         )

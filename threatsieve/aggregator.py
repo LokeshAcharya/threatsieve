@@ -6,7 +6,6 @@ harmless (upserts are idempotent apart from the times_seen counter).
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime
 
@@ -100,7 +99,7 @@ def run_once(batch: int = 20000, max_batches: int = 50) -> dict:
                 break
             with con:
                 for r in rows:
-                    ev = {k: r[k] for k in r.keys() if r[k] is not None}
+                    ev = {k: r[k] for k in r.keys() if r[k] is not None}  # noqa: SIM118 - a sqlite3.Row iterates values
                     feed_id = ev.get("feed.name", "unknown")
                     feed = FEEDS_BY_ID.get(feed_id)
                     category = (
@@ -115,7 +114,8 @@ def run_once(batch: int = 20000, max_batches: int = 50) -> dict:
                     # remember when each IntelMQ feed last delivered data
                     con.execute(
                         """INSERT INTO feed_state(feed,last_fetch,last_ok) VALUES(?,?,?)
-                                   ON CONFLICT(feed) DO UPDATE SET last_fetch=max(coalesce(last_fetch,0),excluded.last_fetch),
+                                   ON CONFLICT(feed) DO UPDATE SET
+                                   last_fetch=max(coalesce(last_fetch,0),excluded.last_fetch),
                                    last_ok=max(coalesce(last_ok,0),excluded.last_ok)""",
                         (feed_id, seen, seen),
                     )
