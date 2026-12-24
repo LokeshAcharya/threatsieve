@@ -69,8 +69,12 @@ class SqlInjectionTests(unittest.TestCase):
     def test_report_and_kev_filters(self):
         before = self.count()
         for payload in INJECTIONS:
-            for path, params in (("/reports", {"source": payload}), ("/reports", {"q": payload}),
-                                 ("/kev", {"q": payload}), ("/search", {"q": payload})):
+            for path, params in (
+                ("/reports", {"source": payload}),
+                ("/reports", {"q": payload}),
+                ("/kev", {"q": payload}),
+                ("/search", {"q": payload}),
+            ):
                 with self.subTest(path=path, params=params):
                     self.assertIn(self.client.get(path, params=params).status_code, (200, 303))
         self.assertEqual(self.count(), before)
