@@ -1,0 +1,28 @@
+# Ruff: lint and format settings. Checked in CI (.github/workflows/tests.yml).
+# Base: ruff's default rule set (413 rules since v0.16) plus the flake8-bandit security rules (S).
+target-version = "py313"
+line-length = 120
+
+[lint]
+extend-select = [
+    "S",     # security (bandit): SQL built from strings, unsafe XML, subprocess, weak hashes, ...
+    "E501",  # line length (120)
+]
+ignore = [
+    # Size/complexity limits: the long functions (provider parsers in enrich.py, report extraction) are
+    # flat dispatch code; splitting them is tracked separately instead of silenced per line.
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",
+    "PLR2004",  # magic numbers: HTTP status codes, score thresholds and layout constants read clearer inline
+    "PLC0415",  # imports inside functions are deliberate: they keep start-up light and avoid import cycles
+    "PLW0603",  # module-level caches (TLD list, PSL suffixes, certstream process) are set with `global`
+    "RUF001", "RUF002", "RUF003",  # en dashes, × and − in UI text and docstrings are intended typography
+]
+
+[lint.per-file-ignores]
+"tests/**" = [
+    "S101",  # assert is how the tests check things
+    "E402",  # THREATSIEVE_VAR must be set before the package is imported
+]
+
+[format]
+quote-style = "double"

@@ -5,6 +5,7 @@ IntelMQ facts this relies on (IntelMQ 3.5.0 source):
 - A top-level `global:` block in runtime.yaml supplies defaults for every bot.
 - Redis/Valkey host may be a Unix socket path.
 """
+
 from __future__ import annotations
 
 import os
@@ -32,7 +33,7 @@ def env() -> dict:
     e["INTELMQ_ROOT_DIR"] = str(config.INTELMQ_ROOT) + "/"
     venv_bin = str(Path(sys.executable).parent)
     e["PATH"] = venv_bin + os.pathsep + e.get("PATH", "")
-    e["PYTHONWARNINGS"] = "ignore::UserWarning"     # pkg_resources deprecation notice
+    e["PYTHONWARNINGS"] = "ignore::UserWarning"  # pkg_resources deprecation notice
     return e
 
 
@@ -51,7 +52,7 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
             "logging_level": "INFO",
             "error_procedure": "pass",
             "error_log_message": False,
-            "error_dump_message": False,      # don't grow .dump files from odd feed lines
+            "error_dump_message": False,  # don't grow .dump files from odd feed lines
             "error_max_retries": 3,
             "http_user_agent": USER_AGENT,
             "http_timeout_sec": 60,
@@ -69,14 +70,15 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
             "bot_id": f"{f.id}-collector",
             "name": f.name,
             "description": f"Fetch {f.name}",
-            "group": "Collector", "groupname": "collectors",
+            "group": "Collector",
+            "groupname": "collectors",
             "module": "intelmq.bots.collectors.http.collector_http",
             "enabled": f.enabled and f.id not in disabled,
             "run_mode": "continuous",
             "parameters": {
                 "http_url": f.url,
                 "rate_limit": f.interval,
-                "name": f.id,              # becomes feed.name → maps back to the catalog
+                "name": f.id,  # becomes feed.name → maps back to the catalog
                 "provider": f.provider,
                 "documentation": f.homepage,
                 "destination_queues": {"_default": [f"{f.parser}-parser-queue"]},
@@ -88,7 +90,8 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
             "bot_id": f"{key}-parser",
             "name": f"{key} parser",
             "description": f"Parse {key} feeds",
-            "group": "Parser", "groupname": "parsers",
+            "group": "Parser",
+            "groupname": "parsers",
             "module": p["module"],
             "enabled": True,
             "run_mode": "continuous",
@@ -98,7 +101,8 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
         "bot_id": OUTPUT_BOT,
         "name": "SQLite output",
         "description": "Write events to the local SQLite events table",
-        "group": "Output", "groupname": "outputs",
+        "group": "Output",
+        "groupname": "outputs",
         "module": "intelmq.bots.outputs.sql.output",
         "enabled": True,
         "run_mode": "continuous",
@@ -114,7 +118,7 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
     return rt
 
 
-BOT_ID_RE = re.compile(r"^[0-9a-zA-Z-]+$")   # IntelMQ rejects anything else at bot start
+BOT_ID_RE = re.compile(r"^[0-9a-zA-Z-]+$")  # IntelMQ rejects anything else at bot start
 
 
 def write_runtime(disabled: set[str] | None = None) -> Path:
@@ -133,6 +137,7 @@ def write_runtime(disabled: set[str] | None = None) -> Path:
 def setup() -> None:
     """Equivalent of `intelmqsetup --skip-ownership`, limited to what we need."""
     import intelmq
+
     for d in ("etc", "var/log", "var/run", "var/lib/bots"):
         (config.INTELMQ_ROOT / d).mkdir(parents=True, exist_ok=True)
     pkg_etc = Path(intelmq.__file__).parent / "etc"
@@ -140,6 +145,7 @@ def setup() -> None:
     if not harm.exists():
         shutil.copy(pkg_etc / "harmonization.conf", harm)
     from .db import disabled_intelmq_feeds
+
     write_runtime(disabled_intelmq_feeds())
     # Creates/updates the state file, exactly like intelmqsetup does.
     ctl("upgrade-config", "--no-backup", check=False)

@@ -1,4 +1,5 @@
 """Main process: background scheduler + web GUI. Started by threatsieve.sh (which also runs Valkey and IntelMQ)."""
+
 from __future__ import annotations
 
 import logging
@@ -42,7 +43,7 @@ def scheduler() -> None:
                 if _stop.is_set():
                     break
                 collectors.run(fid)
-                aggregator.run_once()       # keep IntelMQ's queue moving between big downloads
+                aggregator.run_once()  # keep IntelMQ's queue moving between big downloads
             if time.monotonic() - last_rescore > 3600:
                 with db.session() as con:
                     n = store.rescore(con)
@@ -62,8 +63,11 @@ def _prune() -> None:
     with db.session() as con:
         con.execute("DELETE FROM enrichment WHERE fetched_at < ?", (t - 30 * 86400,))
         con.execute("DELETE FROM quota WHERE day < ?", (time.strftime("%Y-%m-%d", time.gmtime(t - 62 * 86400)),))
-        con.execute("""DELETE FROM indicator WHERE last_seen < ? AND id NOT IN
-                       (SELECT indicator_id FROM sighting WHERE feed LIKE 'enrich:%')""", (t - 90 * 86400,))
+        con.execute(
+            """DELETE FROM indicator WHERE last_seen < ? AND id NOT IN
+                       (SELECT indicator_id FROM sighting WHERE feed LIKE 'enrich:%')""",
+            (t - 90 * 86400,),
+        )
         store.prune_history(con)
     log.info("pruned old data")
 
@@ -74,7 +78,8 @@ def main() -> None:
     t = threading.Thread(target=scheduler, name="scheduler", daemon=True)
     t.start()
     from . import certwatch
-    certwatch.start()           # idles until enabled on the Watchlist page
+
+    certwatch.start()  # idles until enabled on the Watchlist page
     log.info("starting web GUI on http://%s:%s", config.HOST, config.PORT)
     try:
         uvicorn.run("threatsieve.web:app", host=config.HOST, port=config.PORT, log_level="warning", access_log=False)

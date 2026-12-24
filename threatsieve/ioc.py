@@ -1,4 +1,5 @@
 """Detect, refang, normalise and extract indicators (IP, CIDR, domain, URL, hash, CVE, ASN, email)."""
+
 from __future__ import annotations
 
 import ipaddress
@@ -7,8 +8,18 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 TYPES = ("ip", "cidr", "domain", "url", "md5", "sha1", "sha256", "cve", "asn", "email")
-TYPE_LABELS = {"ip": "IP address", "cidr": "Network", "domain": "Domain", "url": "URL", "md5": "MD5",
-               "sha1": "SHA-1", "sha256": "SHA-256", "cve": "CVE", "asn": "ASN", "email": "Email"}
+TYPE_LABELS = {
+    "ip": "IP address",
+    "cidr": "Network",
+    "domain": "Domain",
+    "url": "URL",
+    "md5": "MD5",
+    "sha1": "SHA-1",
+    "sha256": "SHA-256",
+    "cve": "CVE",
+    "asn": "ASN",
+    "email": "Email",
+}
 
 _REFANG = [
     (re.compile(r"\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)", re.I), "."),
@@ -26,9 +37,48 @@ _CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.I)
 _ASN = re.compile(r"^AS(\d{1,10})$", re.I)
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,63})$")
 # File extensions that look like TLDs in free text; skipped by the text extractor.
-_FILE_EXT = {"exe", "dll", "zip", "rar", "doc", "docx", "xls", "xlsx", "pdf", "js", "ps1", "bat", "sh", "py",
-             "txt", "log", "png", "jpg", "jpeg", "gif", "html", "htm", "php", "json", "xml", "csv", "bin",
-             "dat", "tmp", "lnk", "vbs", "jar", "iso", "img", "msi", "md", "yaml", "yml", "conf", "cfg"}
+_FILE_EXT = {
+    "exe",
+    "dll",
+    "zip",
+    "rar",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "pdf",
+    "js",
+    "ps1",
+    "bat",
+    "sh",
+    "py",
+    "txt",
+    "log",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "html",
+    "htm",
+    "php",
+    "json",
+    "xml",
+    "csv",
+    "bin",
+    "dat",
+    "tmp",
+    "lnk",
+    "vbs",
+    "jar",
+    "iso",
+    "img",
+    "msi",
+    "md",
+    "yaml",
+    "yml",
+    "conf",
+    "cfg",
+}
 
 
 def refang(text: str) -> str:
@@ -81,7 +131,7 @@ def detect(raw: str) -> tuple[str, str] | None:
     d = norm_domain(v)
     if d:
         return "domain", d
-    if "/" in v and "." in v.split("/")[0]:   # URL without scheme
+    if "/" in v and "." in v.split("/")[0]:  # URL without scheme
         u = norm_url("http://" + v)
         return ("url", u) if u else None
     return None
@@ -108,14 +158,14 @@ def norm_url(v: str) -> str | None:
     host = (p.hostname or "").rstrip(".").lower()
     if not host:
         return None
-    if host.replace(".", "").isdigit():        # looks like an IPv4 address: must be a valid one
+    if host.replace(".", "").isdigit():  # looks like an IPv4 address: must be a valid one
         try:
             ipaddress.IPv4Address(host)
         except ValueError:
             return None
     try:
-        port = p.port                           # urlsplit validates the port lazily
-    except ValueError:                          # e.g. a "http://host:PORT/" placeholder in a report
+        port = p.port  # urlsplit validates the port lazily
+    except ValueError:  # e.g. a "http://host:PORT/" placeholder in a report
         return None
     netloc = host if port is None else f"{host}:{port}"
     if p.username:
@@ -163,11 +213,11 @@ def v4_range(type_: str, value: str) -> tuple[int | None, int | None]:
 
 # ---------- free-text extraction ----------
 _TOKEN = re.compile(
-    r"(?:(?:https?|hxxps?|ftp|fxp)\[?:\]?//[^\s\"'<>()]+)"        # URLs (brackets allowed: defanged [.])
-    r"|(?:CVE-\d{4}-\d{4,})"                                          # CVEs
+    r"(?:(?:https?|hxxps?|ftp|fxp)\[?:\]?//[^\s\"'<>()]+)"  # URLs (brackets allowed: defanged [.])
+    r"|(?:CVE-\d{4}-\d{4,})"  # CVEs
     r"|(?:\b[0-9a-fA-F]{64}\b|\b[0-9a-fA-F]{40}\b|\b[0-9a-fA-F]{32}\b)"  # hashes
     r"|(?:\b(?:\d{1,3}(?:\[?\.\]?|\(\.\)))\d{1,3}(?:\[?\.\]?|\(\.\))\d{1,3}(?:\[?\.\]?|\(\.\))\d{1,3}(?:/\d{1,2})?\b)"
-    r"|(?:\b[0-9a-fA-F:]{2,39}:[0-9a-fA-F:]{1,39}(?:/\d{1,3})?)"     # IPv6 candidates
+    r"|(?:\b[0-9a-fA-F:]{2,39}:[0-9a-fA-F:]{1,39}(?:/\d{1,3})?)"  # IPv6 candidates
     r"|(?:[A-Za-z0-9._%+-]+(?:@|\[at\]|\[@\])[A-Za-z0-9.-]+(?:\.|\[\.\])[A-Za-z]{2,63})"
     r"|(?:\bAS\d{1,10}\b)"
     r"|(?:\b(?:[A-Za-z0-9_-]{1,63}(?:\.|\[\.\]|\(\.\)))+[A-Za-z]{2,63}\b)",
@@ -183,6 +233,7 @@ def tlds() -> set[str]:
     global _TLDS
     if _TLDS is None:
         from . import config
+
         for f in (config.VAR / "tlds.txt", Path(__file__).parent / "data" / "tlds.txt"):
             try:
                 words = {w.strip().lower() for w in f.read_text().splitlines() if w and not w.startswith("#")}

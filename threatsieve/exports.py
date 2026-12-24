@@ -1,4 +1,5 @@
 """Exports: plain lists, nftables, ipset/iptables, Pi-hole/hosts, CSV and STIX 2.1."""
+
 from __future__ import annotations
 
 import csv
@@ -11,11 +12,18 @@ from datetime import datetime, timezone
 from . import db
 
 FORMATS = {
-    "txt": ("Plain list", "text/plain", "One value per line. Use as a URL list in pfBlockerNG, OPNsense, "
-                                        "FireHOL or any tool that reads plain lists."),
+    "txt": (
+        "Plain list",
+        "text/plain",
+        "One value per line. Use as a URL list in pfBlockerNG, OPNsense, FireHOL or any tool that reads plain lists.",
+    ),
     "nft": ("nftables", "text/plain", "Load with: sudo nft -f threatsieve-blocklist.nft"),
-    "ipset": ("ipset (iptables)", "text/plain", "Load with: sudo ipset restore -! < threatsieve-blocklist.ipset, then: "
-                                                 "sudo iptables -I INPUT -m set --match-set ti_block src -j DROP"),
+    "ipset": (
+        "ipset (iptables)",
+        "text/plain",
+        "Load with: sudo ipset restore -! < threatsieve-blocklist.ipset, then: "
+        "sudo iptables -I INPUT -m set --match-set ti_block src -j DROP",
+    ),
     "hosts": ("Hosts / Pi-hole", "text/plain", "Domains as 0.0.0.0 entries; add as an adlist in Pi-hole or AdGuard."),
     "csv": ("CSV", "text/csv", "Spreadsheet with score, verdict, tags and feeds."),
     "stix": ("STIX 2.1 bundle", "application/json", "Standard format for MISP, OpenCTI and other platforms."),
@@ -34,7 +42,8 @@ def select(min_score: int = 70, types: tuple = ("ip", "cidr", "domain", "url"), 
                 WHERE i.score >= ? AND i.type IN ({marks}) AND i.last_seen >= ?
                   AND i.verdict NOT IN ('allowlisted','scanner')
                 GROUP BY i.id ORDER BY i.score DESC, i.value""",
-            (min_score, *types, since)).fetchall()
+            (min_score, *types, since),
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -71,12 +80,17 @@ def _nft(rows):
     def s(name, typ, nets):
         el = f"\n        elements = {{ {', '.join(map(str, nets))} }}" if nets else ""
         return f"    set {name} {{\n        type {typ}\n        flags interval\n        auto-merge{el}\n    }}\n"
-    return (_header() + "table inet ti_blocklist\ndelete table inet ti_blocklist\n"
-            "table inet ti_blocklist {\n" + s("v4", "ipv4_addr", v4) + s("v6", "ipv6_addr", v6) +
-            "    chain input {\n        type filter hook input priority -10; policy accept;\n"
-            "        ip saddr @v4 drop\n        ip6 saddr @v6 drop\n    }\n"
-            "    chain forward {\n        type filter hook forward priority -10; policy accept;\n"
-            "        ip saddr @v4 drop\n        ip6 saddr @v6 drop\n    }\n}\n")
+
+    return (
+        _header() + "table inet ti_blocklist\ndelete table inet ti_blocklist\n"
+        "table inet ti_blocklist {\n"
+        + s("v4", "ipv4_addr", v4)
+        + s("v6", "ipv6_addr", v6)
+        + "    chain input {\n        type filter hook input priority -10; policy accept;\n"
+        "        ip saddr @v4 drop\n        ip6 saddr @v6 drop\n    }\n"
+        "    chain forward {\n        type filter hook forward priority -10; policy accept;\n"
+        "        ip saddr @v4 drop\n        ip6 saddr @v6 drop\n    }\n}\n"
+    )
 
 
 def _ipset(rows):
@@ -112,8 +126,18 @@ def _csv(rows):
     w = csv.writer(buf)
     w.writerow(["type", "value", "score", "verdict", "tags", "feeds", "first_seen", "last_seen"])
     for r in rows:
-        w.writerow([r["type"], r["value"], r["score"], r["verdict"], " ".join(json.loads(r["tags"])),
-                    r["feeds"] or "", _iso(r["first_seen"]), _iso(r["last_seen"])])
+        w.writerow(
+            [
+                r["type"],
+                r["value"],
+                r["score"],
+                r["verdict"],
+                " ".join(json.loads(r["tags"])),
+                r["feeds"] or "",
+                _iso(r["first_seen"]),
+                _iso(r["last_seen"]),
+            ]
+        )
     return buf.getvalue()
 
 
@@ -144,9 +168,15 @@ def _pattern(t, v):
 
 def _stix(rows):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    identity = {"type": "identity", "spec_version": "2.1", "id": f"identity--{_stable_uuid4('threatsieve')}",
-                "created": "2026-12-21T00:00:00.000Z", "modified": "2026-12-21T00:00:00.000Z",
-                "name": "threatsieve", "identity_class": "system"}
+    identity = {
+        "type": "identity",
+        "spec_version": "2.1",
+        "id": f"identity--{_stable_uuid4('threatsieve')}",
+        "created": "2026-12-21T00:00:00.000Z",
+        "modified": "2026-12-21T00:00:00.000Z",
+        "name": "threatsieve",
+        "identity_class": "system",
+    }
     objs = [identity]
     for r in rows:
         pat = _pattern(r["type"], r["value"])
@@ -154,18 +184,22 @@ def _stix(rows):
             continue
         tags = [str(t) for t in json.loads(r["tags"] or "[]") if t][:20]
         obj = {
-            "type": "indicator", "spec_version": "2.1",
+            "type": "indicator",
+            "spec_version": "2.1",
             "id": f"indicator--{_stable_uuid4(r['type'] + ':' + r['value'])}",
             "created_by_ref": identity["id"],
-            "created": _iso(r["first_seen"]), "modified": now,
+            "created": _iso(r["first_seen"]),
+            "modified": now,
             "name": f"{r['type']} {r['value']}",
             "description": f"Score {r['score']} ({r['verdict']}). Feeds: {r['feeds'] or 'enrichment'}",
             "indicator_types": ["malicious-activity"] if r["verdict"] == "malicious" else ["anomalous-activity"],
-            "pattern": pat, "pattern_type": "stix", "pattern_version": "2.1",
+            "pattern": pat,
+            "pattern_type": "stix",
+            "pattern_version": "2.1",
             "valid_from": _iso(r["first_seen"]),
             "confidence": int(r["score"]),
         }
-        if tags:                      # STIX: labels, if present, must be a non-empty list
+        if tags:  # STIX: labels, if present, must be a non-empty list
             obj["labels"] = tags
         objs.append(obj)
     return json.dumps({"type": "bundle", "id": f"bundle--{uuid.uuid4()}", "objects": objs}, indent=1)

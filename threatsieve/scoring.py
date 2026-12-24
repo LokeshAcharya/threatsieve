@@ -4,6 +4,7 @@ score = 100 × (1 − Π(1 − wᵢ·fᵢ/100))      ("noisy-OR": more independe
   wᵢ = feed weight (0–100); IPsum weight grows with its list count
   fᵢ = 0.5 ^ (days since the feed last listed it, after a grace period / half-life of the type)
 """
+
 from __future__ import annotations
 
 import json
@@ -12,7 +13,7 @@ from .feeds import FEEDS_BY_ID
 
 DAY = 86400
 HALF_LIFE_DAYS = {"ip": 10, "cidr": 45, "domain": 30, "url": 14, "asn": 90, "email": 60}
-CONTEXT_CATEGORIES = {"tor"}           # tags, never score
+CONTEXT_CATEGORIES = {"tor"}  # tags, never score
 STRONG_WEIGHT = 70
 
 
@@ -30,7 +31,7 @@ def feed_weight(feed_id: str, detail: dict | None = None) -> int:
 
 def freshness(type_: str, feed_id: str, last_seen: int, now: int) -> float:
     half = HALF_LIFE_DAYS.get(type_)
-    if half is None:                    # hashes, CVEs: never fade
+    if half is None:  # hashes, CVEs: never fade
         return 1.0
     f = FEEDS_BY_ID.get(feed_id)
     grace = 2 * (f.interval if f else DAY) + 3600
@@ -51,8 +52,15 @@ def combine(parts: list[float]) -> int:
     return round(100 * (1 - keep))
 
 
-def score(type_: str, sightings: list[dict], now: int, *, allowlisted: bool = False,
-          benign_scanner: bool = False, inherited: list[dict] | None = None) -> tuple[int, str, list[str]]:
+def score(
+    type_: str,
+    sightings: list[dict],
+    now: int,
+    *,
+    allowlisted: bool = False,
+    benign_scanner: bool = False,
+    inherited: list[dict] | None = None,
+) -> tuple[int, str, list[str]]:
     """sightings: dicts with feed, category, last_seen, detail.  inherited: sightings of a
     containing network/ASN (count at 60 %).  Returns (score, verdict, tags)."""
     parts, tags, strong = [], set(), 0
@@ -98,6 +106,12 @@ def verdict(value: int, tags: set, allowlisted: bool, benign_scanner: bool) -> s
     return "unknown"
 
 
-VERDICT_LABELS = {"malicious": "Malicious", "suspicious": "Suspicious", "low": "Low risk",
-                  "scanner": "Benign scanner", "allowlisted": "Allowlisted", "context": "Context only",
-                  "unknown": "No data"}
+VERDICT_LABELS = {
+    "malicious": "Malicious",
+    "suspicious": "Suspicious",
+    "low": "Low risk",
+    "scanner": "Benign scanner",
+    "allowlisted": "Allowlisted",
+    "context": "Context only",
+    "unknown": "No data",
+}

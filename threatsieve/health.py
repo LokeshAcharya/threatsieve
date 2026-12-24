@@ -1,4 +1,5 @@
 """Feed health (healthy / stale / error / not changing / disabled) and IntelMQ bot control."""
+
 from __future__ import annotations
 
 import json
@@ -46,7 +47,7 @@ def last_log_error(bot_id: str) -> tuple[str | None, str | None]:
     for line in reversed(lines):
         if " - ERROR - " in line or " - CRITICAL - " in line:
             if last_ok_line and lines.index(last_ok_line) > lines.index(line):
-                return None, None          # an error happened, but a later fetch succeeded
+                return None, None  # an error happened, but a later fetch succeeded
             m = _LOG_TS.match(line)
             return (m.group(1) if m else None), line.split(" - ", 3)[-1][:240]
     return None, None
@@ -57,22 +58,36 @@ def feeds_overview() -> list[dict]:
     statuses = bot_status()
     with db.session() as con:
         state = {r["feed"]: dict(r) for r in con.execute("SELECT * FROM feed_state")}
-        new7 = {r[0]: r[1] for r in con.execute(
-            "SELECT feed, count(*) FROM sighting WHERE first_seen >= ? GROUP BY feed", (t - 7 * 86400,))}
+        new7 = {
+            r[0]: r[1]
+            for r in con.execute(
+                "SELECT feed, count(*) FROM sighting WHERE first_seen >= ? GROUP BY feed", (t - 7 * 86400,)
+            )
+        }
         first = {r[0]: r[1] for r in con.execute("SELECT feed, min(first_seen) FROM sighting GROUP BY feed")}
     out = []
     for f in FEEDS:
         s = state.get(f.id, {})
         enabled = bool(s.get("enabled", 1)) and f.enabled
-        row = {"feed": f, "state": s, "enabled": enabled, "status": "ok", "message": "", "bot": None,
-               "new7": new7.get(f.id, 0)}
+        row = {
+            "feed": f,
+            "state": s,
+            "enabled": enabled,
+            "status": "ok",
+            "message": "",
+            "bot": None,
+            "new7": new7.get(f.id, 0),
+        }
         last_ok = s.get("last_ok")
         if f.kind == "intelmq":
             row["bot"] = statuses.get(f"{f.id}-collector")
         if not enabled:
             row.update(status="disabled", message="Turned off")
         elif f.needs_key and not config.api_key(f.needs_key):
-            row.update(status="nokey", message=f"Add your free {config.PROVIDERS[f.needs_key].split(' (')[0]} on the Settings page")
+            row.update(
+                status="nokey",
+                message=f"Add your free {config.PROVIDERS[f.needs_key].split(' (')[0]} on the Settings page",
+            )
         elif f.kind == "intelmq" and row["bot"] not in (None, "running"):
             row.update(status="error", message=f"Collector bot is {row['bot']}")
         elif f.kind == "native" and s.get("last_error") and (s.get("last_fetch") or 0) > (last_ok or 0):
@@ -83,8 +98,12 @@ def feeds_overview() -> list[dict]:
             row.update(status="pending", message="Waiting for the first fetch")
         elif t - last_ok > 2 * f.interval + 3600:
             row.update(status="stale", message=f"No data for {(t - last_ok) // 3600} h")
-        elif f.kind == "native" and f.category not in ("allowlist", "reference") and s.get("last_change") and \
-                t - s["last_change"] > max(3 * 86400, 3 * f.interval):
+        elif (
+            f.kind == "native"
+            and f.category not in ("allowlist", "reference")
+            and s.get("last_change")
+            and t - s["last_change"] > max(3 * 86400, 3 * f.interval)
+        ):
             row.update(status="unchanged", message=f"Content unchanged for {(t - s['last_change']) // 86400} days")
         elif f.kind == "intelmq" and first.get(f.id) and t - first[f.id] > 7 * 86400 and not row["new7"]:
             row.update(status="unchanged", message="No new entries in 7 days")
@@ -97,8 +116,10 @@ def feeds_overview() -> list[dict]:
 def set_enabled(feed_id: str, enabled: bool) -> None:
     f = FEEDS_BY_ID[feed_id]
     with db.session() as con:
-        con.execute("INSERT INTO feed_state(feed,enabled) VALUES(?,?) ON CONFLICT(feed) DO UPDATE SET enabled=excluded.enabled",
-                    (feed_id, int(enabled)))
+        con.execute(
+            "INSERT INTO feed_state(feed,enabled) VALUES(?,?) ON CONFLICT(feed) DO UPDATE SET enabled=excluded.enabled",
+            (feed_id, int(enabled)),
+        )
     if f.kind == "intelmq":
         intelmq_conf.write_runtime(db.disabled_intelmq_feeds())
         bot = f"{feed_id}-collector"
@@ -114,6 +135,7 @@ def fetch_now(feed_id: str) -> str:
         _status_cache["t"] = 0.0
         return "restarted collector" if r.returncode == 0 else (r.stdout or r.stderr)[-200:]
     from . import collectors
+
     with db.session() as con:
         con.execute("UPDATE feed_state SET last_fetch=0 WHERE feed=?", (feed_id,))
     return collectors.run(feed_id, force=True).get("status", "")

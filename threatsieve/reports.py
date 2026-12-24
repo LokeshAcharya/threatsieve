@@ -7,6 +7,7 @@ Rules for what counts as an IOC in free prose (so links to vendor pages and exam
   * never: private IPs, the blog's own domain, sites in the Tranco/Umbrella top lists, file names.
 Feeds checked live on 2026-12-21 (Talos returned 403 to scripted clients; Google TI RSS returns HTML).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -38,7 +39,7 @@ SOURCES = [
     ("sans", "SANS ISC diaries", "https://isc.sans.edu/rssfeed_full.xml", True),
 ]
 NS = {"content": "http://purl.org/rss/1.0/modules/content/", "atom": "http://www.w3.org/2005/Atom"}
-MAX_NEW_PER_SOURCE = 8          # articles fetched per source per run (newest first)
+MAX_NEW_PER_SOURCE = 8  # articles fetched per source per run (newest first)
 
 _IOC_HEADING = re.compile(r"(?i)\b(indicators? of compromise|iocs?|indicators|network indicators|file indicators)\b")
 # A heading that ends an IOC section (the references / detection content that usually follows it).
@@ -46,12 +47,42 @@ _STOP_HEADING = re.compile(
     r"(?i)^\s*(references?|sources?|further reading|related(?: (?:articles|posts|reading|content))?|read more|"
     r"(?:mitre )?att&ck(?: (?:techniques|mapping|matrix|ttps))?|mitre|ttps|detections?|detection (?:rules|opportunities|logic)|"
     r"hunting(?: queries)?|yara(?: rules?)?|sigma(?: rules?)?|snort|suricata|acknowledg\w*|about (?:the )?authors?|"
-    r"conclusions?|summary|recommendations?|mitigations?|protections?|appendix|share this|tags?|credits)\s*:?\s*$")
+    r"conclusions?|summary|recommendations?|mitigations?|protections?|appendix|share this|tags?|credits)\s*:?\s*$"
+)
 _DEFANG = re.compile(r"\[\.\]|\(\.\)|\[dot\]|hxxp|\[:\]|\[://\]", re.I)
 _ATTACK = re.compile(r"\b(T1\d{3}(?:\.\d{3})?)\b")
 # Domain-looking file names ("payload.zip", "run.ps1") are not domains.
-_FILE_TLDS = {"zip", "mov", "exe", "dll", "ps1", "bat", "js", "vbs", "lnk", "iso", "py", "sh", "doc", "docx", "xls",
-              "xlsx", "pdf", "rar", "7z", "tmp", "dat", "log", "txt", "jar", "msi", "hta", "php", "html", "htm"}
+_FILE_TLDS = {
+    "zip",
+    "mov",
+    "exe",
+    "dll",
+    "ps1",
+    "bat",
+    "js",
+    "vbs",
+    "lnk",
+    "iso",
+    "py",
+    "sh",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "pdf",
+    "rar",
+    "7z",
+    "tmp",
+    "dat",
+    "log",
+    "txt",
+    "jar",
+    "msi",
+    "hta",
+    "php",
+    "html",
+    "htm",
+}
 
 
 def html_text(h: str) -> str:
@@ -68,7 +99,7 @@ def extract_iocs(text: str, own_host: str, allow) -> list[tuple[str, str]]:
     Never: links to security-vendor and reference sites (MISP warninglist security-provider-blogpost) except
     payload downloads (some authors defang every link), known false-positive hashes (MISP ti-falsepositives / empty-hashes), private addresses, the
     blog's own domain, top-list domains unless defanged, and file names that look like domains."""
-    first_third = len(text) // 3          # IOC headings in the first third are usually a table of contents
+    first_third = len(text) // 3  # IOC headings in the first third are usually a table of contents
     out, seen = [], set()
     in_ioc = False
     for line_start, line in _lines(text):
@@ -99,12 +130,12 @@ def extract_iocs(text: str, own_host: str, allow) -> list[tuple[str, str]]:
                 if not host or host.rsplit(".", 1)[-1] in _FILE_TLDS:
                     continue
                 if ioc.detect(host) and ioc.detect(host)[0] == "ip" and not ioc.is_public_ip(host):
-                    continue                     # lab/victim-side addresses (http://192.168.x.x/...)
+                    continue  # lab/victim-side addresses (http://192.168.x.x/...)
                 if host == own_host or host.endswith("." + own_host) or own_host.endswith("." + host):
                     continue
                 # reference sites even when defanged: some authors defang every link, citations included
                 if warninglists.reference_host(host) and not (t == "url" and warninglists.payload_url(v)):
-                    continue                     # e.g. attack.mitre.org/techniques/..., nvd.nist.gov/vuln/...
+                    continue  # e.g. attack.mitre.org/techniques/..., nvd.nist.gov/vuln/...
                 if not defanged and allow(host):
                     continue
             seen.add((t, v))
@@ -126,15 +157,20 @@ def attack_ids(text: str) -> list[str]:
 def _items(xml_bytes: bytes):
     root = ET.fromstring(xml_bytes)
     for it in root.findall(".//item"):
-        yield {"title": (it.findtext("title") or "").strip(), "link": (it.findtext("link") or "").strip(),
-               "date": it.findtext("pubDate") or "",
-               "body": it.findtext("content:encoded", default="", namespaces=NS) or it.findtext("description") or ""}
+        yield {
+            "title": (it.findtext("title") or "").strip(),
+            "link": (it.findtext("link") or "").strip(),
+            "date": it.findtext("pubDate") or "",
+            "body": it.findtext("content:encoded", default="", namespaces=NS) or it.findtext("description") or "",
+        }
     for it in root.findall(".//atom:entry", NS):
         link = it.find("atom:link", NS)
-        yield {"title": (it.findtext("atom:title", default="", namespaces=NS)).strip(),
-               "link": link.get("href", "") if link is not None else "",
-               "date": it.findtext("atom:updated", default="", namespaces=NS),
-               "body": it.findtext("atom:content", default="", namespaces=NS)}
+        yield {
+            "title": (it.findtext("atom:title", default="", namespaces=NS)).strip(),
+            "link": link.get("href", "") if link is not None else "",
+            "date": it.findtext("atom:updated", default="", namespaces=NS),
+            "body": it.findtext("atom:content", default="", namespaces=NS),
+        }
 
 
 def _ts(date_text: str) -> int:
@@ -146,12 +182,12 @@ def _ts(date_text: str) -> int:
     return db.now()
 
 
-
 def _title(t: str) -> str:
     """Some feeds (SANS ISC) escape entities twice, e.g. "&#x5b;Guest Diary&#x5d;"."""
     for _ in range(2):
         t = html.unescape(t)
     return " ".join(t.split())
+
 
 def run(con) -> tuple[int, str | None, bytes]:
     """Collector entry point (registered in collectors.CUSTOM as 'blog-reports')."""
@@ -165,13 +201,15 @@ def run(con) -> tuple[int, str | None, bytes]:
 
     digest, todo, errors = hashlib.sha256(), [], []
     with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": UA}) as client:
+
         def get_feed(src):
             try:
                 r = client.get(src[2])
                 r.raise_for_status()
                 return src, list(_items(r.content))
-            except Exception as exc:          # one bad feed must not stop the others
+            except Exception as exc:  # one bad feed must not stop the others
                 return src, exc
+
         with ThreadPoolExecutor(4) as pool:
             feeds = list(pool.map(get_feed, SOURCES))
         for src, items in feeds:
@@ -192,6 +230,7 @@ def run(con) -> tuple[int, str | None, bytes]:
                 except httpx.HTTPError:
                     pass
             return src, it, body
+
         with ThreadPoolExecutor(4) as pool:
             articles = list(pool.map(get_article, todo))
 
@@ -207,8 +246,16 @@ def run(con) -> tuple[int, str | None, bytes]:
             cur = con.execute(
                 """INSERT OR IGNORE INTO report(source, title, link, published, fetched_at, ioc_count, attack)
                    VALUES(?,?,?,?,?,?,?) RETURNING id""",
-                (src[0], _title(it["title"])[:300], it["link"], published, db.now(),
-                 sum(1 for t, _ in found if t != "cve"), json.dumps(techniques)))
+                (
+                    src[0],
+                    _title(it["title"])[:300],
+                    it["link"],
+                    published,
+                    db.now(),
+                    sum(1 for t, _ in found if t != "cve"),
+                    json.dumps(techniques),
+                ),
+            )
             row = cur.fetchone()
             if not row:
                 continue
@@ -232,8 +279,9 @@ def run(con) -> tuple[int, str | None, bytes]:
 
 
 # ---------- MITRE ATT&CK technique names ----------
-ATTACK_URL = ("https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/"
-              "enterprise-attack/enterprise-attack.json")
+ATTACK_URL = (
+    "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"
+)
 
 
 def _iter_stix_objects(text: str):
@@ -260,12 +308,21 @@ def attack_run(con, body: bytes) -> tuple[int, str | None]:
             version = o.get("x_mitre_version")
         if o.get("type") != "attack-pattern" or o.get("revoked") or o.get("x_mitre_deprecated"):
             continue
-        ext = next((r.get("external_id") for r in o.get("external_references") or []
-                    if r.get("source_name") == "mitre-attack"), None)
+        ext = next(
+            (
+                r.get("external_id")
+                for r in o.get("external_references") or []
+                if r.get("source_name") == "mitre-attack"
+            ),
+            None,
+        )
         if not ext:
             continue
-        tactics = ",".join(k.get("phase_name", "") for k in o.get("kill_chain_phases") or []
-                           if k.get("kill_chain_name") == "mitre-attack")
+        tactics = ",".join(
+            k.get("phase_name", "")
+            for k in o.get("kill_chain_phases") or []
+            if k.get("kill_chain_name") == "mitre-attack"
+        )
         rows.append((ext, o.get("name", ""), tactics))
     if len(rows) < 100:
         raise ValueError(f"only {len(rows)} techniques found (format changed?)")
@@ -289,8 +346,14 @@ def technique_names(con, ids) -> list[dict]:
         name = r["name"] if r else None
         if r and parent:
             name = f"{parent['name']}: {r['name']}"
-        out.append({"id": i, "name": name, "tactics": (r["tactics"] if r else ""),
-                    "url": "https://attack.mitre.org/techniques/" + i.replace(".", "/") + "/"})
+        out.append(
+            {
+                "id": i,
+                "name": name,
+                "tactics": (r["tactics"] if r else ""),
+                "url": "https://attack.mitre.org/techniques/" + i.replace(".", "/") + "/",
+            }
+        )
     return out
 
 
@@ -298,7 +361,9 @@ def clean_existing(con) -> dict:
     """Apply the current reference-host / false-positive-hash rules to reports already stored
     (their text is not kept, so the section rule only applies to new articles)."""
     bad = []
-    for t, v in con.execute("SELECT DISTINCT type, value FROM report_ioc WHERE type IN ('url','domain','md5','sha1','sha256')"):
+    for t, v in con.execute(
+        "SELECT DISTINCT type, value FROM report_ioc WHERE type IN ('url','domain','md5','sha1','sha256')"
+    ):
         if t in ("url", "domain"):
             host = v if t == "domain" else ioc.url_host(v)
             if host and warninglists.reference_host(host) and not (t == "url" and warninglists.payload_url(v)):
@@ -316,8 +381,12 @@ def clean_existing(con) -> dict:
                    WHERE ri.report_id=report.id AND ri.type<>'cve')""")
     if ids:
         store.rescore(con, ids)
-        con.execute("""DELETE FROM indicator WHERE id IN (%s) AND NOT EXISTS
-                       (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)""" % ",".join("?" * len(ids)), ids)
+        con.execute(
+            """DELETE FROM indicator WHERE id IN (%s) AND NOT EXISTS
+                       (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)"""
+            % ",".join("?" * len(ids)),
+            ids,
+        )
     return {"removed": len(bad), "examples": [v for _, v in bad[:12]]}
 
 
@@ -335,12 +404,15 @@ def rescan(con) -> dict:
     by_src = {s[0]: s for s in SOURCES}
     bodies: dict[str, str] = {}
     with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": UA}) as client:
+
         def get_feed(src):
             try:
-                r = client.get(src[2]); r.raise_for_status()
+                r = client.get(src[2])
+                r.raise_for_status()
                 return src, list(_items(r.content))
             except Exception:
                 return src, []
+
         with ThreadPoolExecutor(4) as pool:
             for src, items in pool.map(get_feed, SOURCES):
                 if src[3]:
@@ -356,6 +428,7 @@ def rescan(con) -> dict:
             except httpx.HTTPError:
                 pass
             return row, None
+
         with ThreadPoolExecutor(4) as pool:
             fetched = list(pool.map(get_body, rows))
 
@@ -378,8 +451,11 @@ def rescan(con) -> dict:
         for t, v in old - new:
             con.execute("DELETE FROM report_ioc WHERE report_id=? AND type=? AND value=?", (row["id"], t, v))
             if t != "cve":
-                still = con.execute("""SELECT 1 FROM report_ioc ri JOIN report r ON r.id=ri.report_id
-                                       WHERE ri.type=? AND ri.value=? LIMIT 1""", (t, v)).fetchone()
+                still = con.execute(
+                    """SELECT 1 FROM report_ioc ri JOIN report r ON r.id=ri.report_id
+                                       WHERE ri.type=? AND ri.value=? LIMIT 1""",
+                    (t, v),
+                ).fetchone()
                 ind = con.execute("SELECT id FROM indicator WHERE type=? AND value=?", (t, v)).fetchone()
                 if ind and not still:
                     con.execute("DELETE FROM sighting WHERE indicator_id=? AND feed='blog-reports'", (ind[0],))
@@ -390,13 +466,19 @@ def rescan(con) -> dict:
                 iid = store.upsert_indicator(con, t, v, row["published"])
                 store.upsert_sighting(con, iid, "blog-reports", "malware", row["published"], detail)
                 touched.add(iid)
-        con.execute("UPDATE report SET ioc_count=?, attack=? WHERE id=?",
-                    (sum(1 for t, _ in found if t != "cve"), json.dumps(techniques), row["id"]))
+        con.execute(
+            "UPDATE report SET ioc_count=?, attack=? WHERE id=?",
+            (sum(1 for t, _ in found if t != "cve"), json.dumps(techniques), row["id"]),
+        )
         redone += 1
     if touched:
         store.rescore(con, list(touched))
         ids = list(touched)
-        con.execute("""DELETE FROM indicator WHERE id IN (%s) AND NOT EXISTS
-                       (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)""" % ",".join("?" * len(ids)), ids)
+        con.execute(
+            """DELETE FROM indicator WHERE id IN (%s) AND NOT EXISTS
+                       (SELECT 1 FROM sighting s WHERE s.indicator_id=indicator.id)"""
+            % ",".join("?" * len(ids)),
+            ids,
+        )
     after = con.execute("SELECT count(*) FROM report_ioc WHERE type<>'cve'").fetchone()[0]
     return {"reports": redone, "unreachable": skipped, "iocs_before": before, "iocs_after": after}

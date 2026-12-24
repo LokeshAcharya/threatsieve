@@ -10,6 +10,7 @@ Attribute types and categories follow MISP describeTypes.json sane_defaults.
 Events: one per UTC day, holding the indicators first seen that day with score >= min_score,
 plus one event per case (exported on request from the case page).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -74,41 +75,59 @@ def attribute(row: dict, event_key: str, comment: str = "") -> dict | None:
     if row.get("last_seen") and int(row["last_seen"]) >= int(row.get("first_seen") or 0):
         a["last_seen"] = _iso(int(row["last_seen"]))
     t = [_tag(f'threatsieve:category="{CATEGORY_LABELS.get(c, c)}"') for c in tags if c in CATEGORY_LABELS]
-    if t:                       # PyMISP omits an empty Tag list
+    if t:  # PyMISP omits an empty Tag list
         a["Tag"] = t
     return a
 
 
-def event(key: str, info: str, date: str, rows: list[dict], tlp: str = "amber",
-          threat_level: int = 2, analysis: int = 2, extra_tags: list[str] | None = None,
-          comments: dict | None = None) -> dict:
+def event(
+    key: str,
+    info: str,
+    date: str,
+    rows: list[dict],
+    tlp: str = "amber",
+    threat_level: int = 2,
+    analysis: int = 2,
+    extra_tags: list[str] | None = None,
+    comments: dict | None = None,
+) -> dict:
     """Build {"Event": ...} exactly as PyMISP MISPEvent.to_feed() would."""
     attrs = [a for a in (attribute(r, key, (comments or {}).get((r["type"], r["value"]), "")) for r in rows) if a]
     ts = max([int(a["timestamp"]) for a in attrs] or [int(time.time())])
-    tags = [_tag(f"tlp:{tlp}", _TLP_COLOUR.get(tlp, "#ffc000")), _tag("threatsieve:source=\"aggregated free feeds\"")]
+    tags = [_tag(f"tlp:{tlp}", _TLP_COLOUR.get(tlp, "#ffc000")), _tag('threatsieve:source="aggregated free feeds"')]
     tags += [_tag(t) for t in (extra_tags or [])]
-    return {"Event": {
-        "analysis": str(analysis),
-        "date": date,
-        "extends_uuid": "",
-        "info": info,
-        "protected": False,
-        "publish_timestamp": str(ts),
-        "published": True,
-        "threat_level_id": str(threat_level),
-        "timestamp": str(ts),
-        "uuid": str(_stable_uuid4(f"misp-event|{key}")),
-        "Orgc": dict(ORG),
-        "Tag": tags,
-        "Attribute": attrs,
-    }}
+    return {
+        "Event": {
+            "analysis": str(analysis),
+            "date": date,
+            "extends_uuid": "",
+            "info": info,
+            "protected": False,
+            "publish_timestamp": str(ts),
+            "published": True,
+            "threat_level_id": str(threat_level),
+            "timestamp": str(ts),
+            "uuid": str(_stable_uuid4(f"misp-event|{key}")),
+            "Orgc": dict(ORG),
+            "Tag": tags,
+            "Attribute": attrs,
+        }
+    }
 
 
 def manifest_entry(ev: dict) -> dict:
     e = ev["Event"]
-    return {e["uuid"]: {"Orgc": e["Orgc"], "Tag": e["Tag"], "info": e["info"], "date": e["date"],
-                        "analysis": int(e["analysis"]), "threat_level_id": int(e["threat_level_id"]),
-                        "timestamp": int(e["timestamp"])}}
+    return {
+        e["uuid"]: {
+            "Orgc": e["Orgc"],
+            "Tag": e["Tag"],
+            "info": e["info"],
+            "date": e["date"],
+            "analysis": int(e["analysis"]),
+            "threat_level_id": int(e["threat_level_id"]),
+            "timestamp": int(e["timestamp"]),
+        }
+    }
 
 
 def hash_lines(ev: dict) -> list[str]:
@@ -130,16 +149,27 @@ def days(n: int) -> list[str]:
 def day_rows(con, day: str, min_score: int) -> list[dict]:
     lo, hi = _day_bounds(day)
     marks = ",".join("?" * len(FEED_TYPES))
-    return [dict(r) for r in con.execute(
-        f"""SELECT type, value, score, verdict, tags, first_seen, last_seen FROM indicator
+    return [
+        dict(r)
+        for r in con.execute(
+            f"""SELECT type, value, score, verdict, tags, first_seen, last_seen FROM indicator
             WHERE first_seen >= ? AND first_seen < ? AND score >= ? AND type IN ({marks})
-            ORDER BY score DESC LIMIT 50000""", (lo, hi, min_score, *FEED_TYPES))]
+            ORDER BY score DESC LIMIT 50000""",
+            (lo, hi, min_score, *FEED_TYPES),
+        )
+    ]
 
 
 def day_event(con, day: str, min_score: int) -> dict:
     rows = day_rows(con, day, min_score)
-    return event(f"day|{day}|{min_score}", f"threatsieve: indicators first seen {day} (score ≥ {min_score})",
-                 day, rows, threat_level=2, analysis=2)
+    return event(
+        f"day|{day}|{min_score}",
+        f"threatsieve: indicators first seen {day} (score ≥ {min_score})",
+        day,
+        rows,
+        threat_level=2,
+        analysis=2,
+    )
 
 
 def uuid_for_day(day: str, min_score: int) -> str:

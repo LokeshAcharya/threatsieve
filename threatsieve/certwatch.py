@@ -9,6 +9,7 @@ Clients must ping at least every 60 s (certstream-server-go README); the websock
 Off by default. As of 2026-12-21 the public server wss://certstream.calidog.io/ accepted no connections
 in testing, so the Settings default is a local certstream-server-go at ws://127.0.0.1:8803/domains-only.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -72,10 +73,15 @@ def _ensure_local_server() -> str | None:
     cfg = LOCAL_DIR / "config.yaml"
     cfg.write_text(LOCAL_CONFIG)
     logf = open(config.LOG_DIR / "certstream.log", "ab")
-    _server = subprocess.Popen([str(LOCAL_BIN), "--config", str(cfg)], cwd=LOCAL_DIR, stdout=logf,
-                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    _server = subprocess.Popen(
+        [str(LOCAL_BIN), "--config", str(cfg)],
+        cwd=LOCAL_DIR,
+        stdout=logf,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+    )
     log.info("started local certstream-server-go (pid %s)", _server.pid)
-    time.sleep(3)          # give it a moment to bind before the client connects
+    time.sleep(3)  # give it a moment to bind before the client connects
     return None
 
 
@@ -89,6 +95,8 @@ def _stop_local_server() -> None:
             _server.kill()
         log.info("stopped local certstream-server-go")
     _server = None
+
+
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 
@@ -122,6 +130,7 @@ def matcher(keywords: list[str], allow_extra: list[str]):
             if k in domain:
                 return k
         return None
+
     return match
 
 
@@ -168,10 +177,10 @@ def record(con, domain: str, keyword: str) -> bool:
 
 async def _listen(url: str, match, stop: threading.Event) -> None:
     import websockets
+
     con = db.connect()
     try:
-        async with websockets.connect(url, open_timeout=15, ping_interval=20, ping_timeout=20,
-                                      max_size=2 ** 23) as ws:
+        async with websockets.connect(url, open_timeout=15, ping_interval=20, ping_timeout=20, max_size=2**23) as ws:
             status.update(state="connected", detail=url, since=db.now())
             log.info("cert watch connected to %s", url)
             settings_at = time.monotonic()
@@ -222,7 +231,7 @@ def _loop() -> None:
         try:
             asyncio.run(_listen(url, matcher(kws, s.get("allowlist_extra") or []), _stop))
             backoff = 5
-        except Exception as exc:          # unreachable server, dropped connection…
+        except Exception as exc:  # unreachable server, dropped connection…
             status.update(state="error", detail=f"{url}: {type(exc).__name__}: {exc}"[:240], since=db.now())
             log.warning("cert watch: %s", status["detail"])
             _stop.wait(backoff)
@@ -246,12 +255,17 @@ def stop() -> None:
 
 
 def recent(con, limit: int = 50) -> list[dict]:
-    return [dict(r) for r in con.execute(
-        """SELECT i.value, i.score, i.verdict, s.first_seen, s.detail FROM sighting s JOIN indicator i ON i.id=s.indicator_id
-           WHERE s.feed=? ORDER BY s.first_seen DESC LIMIT ?""", (FEED, limit))]
+    return [
+        dict(r)
+        for r in con.execute(
+            """SELECT i.value, i.score, i.verdict, s.first_seen, s.detail FROM sighting s JOIN indicator i ON i.id=s.indicator_id
+           WHERE s.feed=? ORDER BY s.first_seen DESC LIMIT ?""",
+            (FEED, limit),
+        )
+    ]
 
 
-if __name__ == "__main__":       # manual check: python -m threatsieve.certwatch
+if __name__ == "__main__":  # manual check: python -m threatsieve.certwatch
     logging.basicConfig(level=logging.INFO)
     start()
     try:

@@ -1,12 +1,13 @@
 """Command-line helpers used by threatsieve.sh (and handy on their own).
 
-  python -m threatsieve.cli init              create databases, IntelMQ config folders, runtime.yaml
-  python -m threatsieve.cli lookup <value>    look an indicator up in the local data
-  python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or one)
-  python -m threatsieve.cli aggregate         merge pending IntelMQ events
-  python -m threatsieve.cli rescore           recompute every score
-  python -m threatsieve.cli stats             counts per type/verdict and feed health
+python -m threatsieve.cli init              create databases, IntelMQ config folders, runtime.yaml
+python -m threatsieve.cli lookup <value>    look an indicator up in the local data
+python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or one)
+python -m threatsieve.cli aggregate         merge pending IntelMQ events
+python -m threatsieve.cli rescore           recompute every score
+python -m threatsieve.cli stats             counts per type/verdict and feed health
 """
+
 from __future__ import annotations
 
 import json
@@ -57,6 +58,7 @@ def cmd_stats() -> None:
         print("Verdicts:  ", dict(con.execute("SELECT verdict, count(*) FROM indicator GROUP BY verdict").fetchall()))
     print("Pending IntelMQ events:", aggregator.pending_events())
     from .health import feeds_overview
+
     for r in feeds_overview():
         print(f"  {r['status']:<10} {r['feed'].id:<24} {r['message'][:80]}")
 

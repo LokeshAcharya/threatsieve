@@ -1,4 +1,5 @@
 """SQLite storage. WAL mode lets the GUI read while the background jobs write."""
+
 from __future__ import annotations
 
 import json
@@ -177,12 +178,34 @@ CREATE INDEX IF NOT EXISTS case_event_case ON case_event(case_id, ts);
 
 # The IntelMQ SQL output bot inserts exactly these event fields (see intelmq_conf.OUTPUT_FIELDS).
 EVENT_FIELDS = [
-    "time.source", "time.observation", "feed.name", "feed.provider", "feed.url",
-    "classification.type", "classification.taxonomy", "classification.identifier",
-    "source.ip", "source.network", "source.fqdn", "source.url", "source.asn", "source.as_name",
-    "source.port", "source.geolocation.cc", "destination.ip", "destination.fqdn", "destination.url",
-    "destination.port", "malware.name", "malware.hash.md5", "malware.hash.sha1", "malware.hash.sha256",
-    "protocol.application", "event_description.text", "comment", "extra",
+    "time.source",
+    "time.observation",
+    "feed.name",
+    "feed.provider",
+    "feed.url",
+    "classification.type",
+    "classification.taxonomy",
+    "classification.identifier",
+    "source.ip",
+    "source.network",
+    "source.fqdn",
+    "source.url",
+    "source.asn",
+    "source.as_name",
+    "source.port",
+    "source.geolocation.cc",
+    "destination.ip",
+    "destination.fqdn",
+    "destination.url",
+    "destination.port",
+    "malware.name",
+    "malware.hash.md5",
+    "malware.hash.sha1",
+    "malware.hash.sha256",
+    "protocol.application",
+    "event_description.text",
+    "comment",
+    "extra",
 ]
 
 
@@ -210,7 +233,7 @@ def init() -> None:
     config.ensure_dirs()
     with session() as con:
         con.executescript(SCHEMA)
-        if get_meta(con, "history_since") is None:      # verdict timeline starts when this table appeared
+        if get_meta(con, "history_since") is None:  # verdict timeline starts when this table appeared
             set_meta(con, "history_since", str(now()))
     init_events_db()
 
@@ -232,6 +255,7 @@ def disabled_feeds() -> set[str]:
 
 def disabled_intelmq_feeds() -> set[str]:
     from .feeds import FEEDS
+
     off = disabled_feeds()
     return {f.id for f in FEEDS if f.kind == "intelmq" and f.id in off}
 
@@ -246,8 +270,9 @@ def get_meta(con, key, default=None):
 
 
 def set_meta(con, key, value) -> None:
-    con.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (key, str(value)))
+    con.execute(
+        "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value))
+    )
 
 
 def loads(text, default=None):

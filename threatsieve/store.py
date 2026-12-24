@@ -1,4 +1,5 @@
 """Write helpers shared by the aggregator and native collectors, plus (re)scoring."""
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,8 @@ def upsert_indicator(con: sqlite3.Connection, type_: str, value: str, seen: int)
            VALUES(?,?,?,?,?,?,?)
            ON CONFLICT(type,value) DO UPDATE SET last_seen=max(last_seen, excluded.last_seen)
            RETURNING id""",
-        (type_, value, seen, seen, start, end, host)).fetchone()
+        (type_, value, seen, seen, start, end, host),
+    ).fetchone()
     return row[0]
 
 
@@ -28,7 +30,8 @@ def upsert_sighting(con, indicator_id: int, feed: str, category: str, seen: int,
            ON CONFLICT(indicator_id,feed) DO UPDATE SET
              last_seen=max(last_seen, excluded.last_seen), times_seen=times_seen+1,
              category=excluded.category, detail=excluded.detail""",
-        (indicator_id, feed, category, seen, seen, json.dumps(detail, separators=(",", ":"))))
+        (indicator_id, feed, category, seen, seen, json.dumps(detail, separators=(",", ":"))),
+    )
 
 
 # ---------- allowlist / scanner context ----------
@@ -68,8 +71,9 @@ def user_allowlisted(type_: str, value: str, host: str | None, extra: list[str])
 def benign_scanner(con, type_: str, value: str) -> bool:
     if type_ != "ip":
         return False
-    row = con.execute("SELECT data FROM enrichment WHERE provider='greynoise' AND type='ip' AND value=? AND ok=1",
-                      (value,)).fetchone()
+    row = con.execute(
+        "SELECT data FROM enrichment WHERE provider='greynoise' AND type='ip' AND value=? AND ok=1", (value,)
+    ).fetchone()
     if not row:
         return False
     d = loads(row[0], {}) or {}
@@ -77,9 +81,13 @@ def benign_scanner(con, type_: str, value: str) -> bool:
 
 
 def sightings_of(con, indicator_id: int) -> list[dict]:
-    return [dict(r) for r in con.execute(
-        "SELECT feed, category, first_seen, last_seen, times_seen, detail FROM sighting WHERE indicator_id=?",
-        (indicator_id,))]
+    return [
+        dict(r)
+        for r in con.execute(
+            "SELECT feed, category, first_seen, last_seen, times_seen, detail FROM sighting WHERE indicator_id=?",
+            (indicator_id,),
+        )
+    ]
 
 
 HISTORY_STEP = 10
@@ -87,9 +95,13 @@ HISTORY_KEEP_DAYS = 180
 
 
 def history_of(con, indicator_id: int, limit: int = 100) -> list[dict]:
-    return [dict(r) for r in con.execute(
-        "SELECT ts, score, verdict FROM score_history WHERE indicator_id=? ORDER BY ts DESC LIMIT ?",
-        (indicator_id, limit))]
+    return [
+        dict(r)
+        for r in con.execute(
+            "SELECT ts, score, verdict FROM score_history WHERE indicator_id=? ORDER BY ts DESC LIMIT ?",
+            (indicator_id, limit),
+        )
+    ]
 
 
 def prune_history(con) -> int:
@@ -112,19 +124,30 @@ def rescore(con, ids: list[int] | None = None, batch: int = 5000) -> int:
     def flush(chunk):
         nonlocal changed
         marks = ",".join("?" * len(chunk))
-        inds = {r["id"]: r for r in con.execute(
-            f"SELECT id,type,value,host,score,verdict,tags FROM indicator WHERE id IN ({marks})", chunk)}
+        inds = {
+            r["id"]: r
+            for r in con.execute(
+                f"SELECT id,type,value,host,score,verdict,tags FROM indicator WHERE id IN ({marks})", chunk
+            )
+        }
         sights: dict[int, list] = {}
-        for r in con.execute(f"SELECT indicator_id,feed,category,last_seen,detail FROM sighting "
-                             f"WHERE indicator_id IN ({marks})", chunk):
+        for r in con.execute(
+            f"SELECT indicator_id,feed,category,last_seen,detail FROM sighting WHERE indicator_id IN ({marks})", chunk
+        ):
             sights.setdefault(r[0], []).append({"feed": r[1], "category": r[2], "last_seen": r[3], "detail": r[4]})
         updates = []
         for iid, r in inds.items():
             dom = r["value"] if r["type"] == "domain" else r["host"]
-            allow = (r["type"] in ("domain", "url") and allowlist_rank(con, dom) is not None) or \
-                user_allowlisted(r["type"], r["value"], r["host"], extra)
-            s, v, tags = scoring.score(r["type"], sights.get(iid, []), t, allowlisted=allow,
-                                       benign_scanner=benign_scanner(con, r["type"], r["value"]))
+            allow = (r["type"] in ("domain", "url") and allowlist_rank(con, dom) is not None) or user_allowlisted(
+                r["type"], r["value"], r["host"], extra
+            )
+            s, v, tags = scoring.score(
+                r["type"],
+                sights.get(iid, []),
+                t,
+                allowlisted=allow,
+                benign_scanner=benign_scanner(con, r["type"], r["value"]),
+            )
             tj = json.dumps(tags)
             if s != r["score"] or v != r["verdict"] or tj != r["tags"]:
                 updates.append((s, v, tj, iid))
@@ -139,7 +162,7 @@ def rescore(con, ids: list[int] | None = None, batch: int = 5000) -> int:
 
     for iid in id_iter:
         chunk.append(iid)
-        if len(chunk) >= 900:            # SQLite parameter limit friendly
+        if len(chunk) >= 900:  # SQLite parameter limit friendly
             flush(chunk)
             chunk = []
     if chunk:
@@ -151,8 +174,9 @@ def asn_for_ip(con, ip: str) -> dict | None:
     start, _ = ioc.v4_range("ip", ip)
     if start is None:
         return None
-    row = con.execute("SELECT start,end,asn,country,name FROM asn_range WHERE start<=? ORDER BY start DESC LIMIT 1",
-                      (start,)).fetchone()
+    row = con.execute(
+        "SELECT start,end,asn,country,name FROM asn_range WHERE start<=? ORDER BY start DESC LIMIT 1", (start,)
+    ).fetchone()
     if row and row["end"] >= start and row["asn"]:
         return {"asn": row["asn"], "country": row["country"], "name": row["name"]}
     return None

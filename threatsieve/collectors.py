@@ -3,6 +3,7 @@
 Each collector downloads with conditional GET (ETag / Last-Modified), records feed health in
 feed_state, and writes indicators/sightings or reference tables.
 """
+
 from __future__ import annotations
 
 import csv
@@ -36,7 +37,7 @@ def _auth(f, key: str) -> tuple[str, dict, dict]:
     """URL, extra headers and query params for feeds that need an API key."""
     url, headers, params = f.url, {}, {}
     if "{key}" in url:
-        url = url.replace("{key}", key)                       # abuse.ch: key is part of the path
+        url = url.replace("{key}", key)  # abuse.ch: key is part of the path
     if f.id == "abuseipdb-blacklist":
         headers = {"Key": key, "Accept": "text/plain"}
         # Free plan: confidenceMinimum is a subscriber feature (list = score 100); cap 10,000 IPs.
@@ -66,7 +67,7 @@ def _download(feed_id: str, con) -> bytes:
     try:
         with httpx.Client(timeout=120, follow_redirects=True, headers=headers) as client:
             r = client.get(url, params=params)
-    except httpx.HTTPError as exc:            # messages can contain the URL, and so the key
+    except httpx.HTTPError as exc:  # messages can contain the URL, and so the key
         raise RuntimeError(_secret_safe(f"{type(exc).__name__}: {exc}", key)) from None
     if r.status_code == 304:
         raise NotModified()
@@ -88,8 +89,16 @@ def _download(feed_id: str, con) -> bytes:
     return body
 
 
-def _record(con, feed_id: str, *, ok: bool, count: int | None = None, body: bytes | None = None,
-            error: str | None = None, source_date: str | None = None) -> None:
+def _record(
+    con,
+    feed_id: str,
+    *,
+    ok: bool,
+    count: int | None = None,
+    body: bytes | None = None,
+    error: str | None = None,
+    source_date: str | None = None,
+) -> None:
     t = db.now()
     digest = hashlib.sha256(body).hexdigest() if body is not None else None
     row = con.execute("SELECT content_hash, last_change FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
@@ -97,11 +106,13 @@ def _record(con, feed_id: str, *, ok: bool, count: int | None = None, body: byte
     with con:
         con.execute("INSERT INTO feed_state(feed) VALUES(?) ON CONFLICT(feed) DO NOTHING", (feed_id,))
         if ok:
-            con.execute("""UPDATE feed_state SET last_fetch=?, last_ok=?, last_error=NULL,
+            con.execute(
+                """UPDATE feed_state SET last_fetch=?, last_ok=?, last_error=NULL,
                            item_count=coalesce(?, item_count), content_hash=coalesce(?, content_hash),
                            last_change=CASE WHEN ? THEN ? ELSE last_change END,
                            source_date=coalesce(?, source_date) WHERE feed=?""",
-                        (t, t, count, digest, changed, t, source_date, feed_id))
+                (t, t, count, digest, changed, t, source_date, feed_id),
+            )
         else:
             con.execute("UPDATE feed_state SET last_fetch=?, last_error=? WHERE feed=?", (t, error, feed_id))
 
@@ -143,12 +154,19 @@ def _asndrop(con, body: bytes) -> tuple[int, str | None]:
             if "asn" not in rec:
                 continue
             iid = store.upsert_indicator(con, "asn", f"AS{int(rec['asn'])}", t)
-            store.upsert_sighting(con, iid, "spamhaus-asndrop", "bad-asn", t,
-                                  {k: rec[k] for k in ("asname", "cc", "rir", "domain") if rec.get(k)})
+            store.upsert_sighting(
+                con,
+                iid,
+                "spamhaus-asndrop",
+                "bad-asn",
+                t,
+                {k: rec[k] for k in ("asname", "cc", "rir", "domain") if rec.get(k)},
+            )
             ids.append(iid)
             n += 1
         store.rescore(con, ids)
     from datetime import datetime, timezone
+
     return n, (datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if ts else None)
 
 
@@ -170,10 +188,25 @@ def _kev(con, body: bytes) -> tuple[int, str | None]:
     vulns = d.get("vulnerabilities", [])
     with con:
         con.execute("DELETE FROM kev")
-        con.executemany("INSERT OR REPLACE INTO kev VALUES(?,?,?,?,?,?,?,?,?,?)", [
-            (v.get("cveID"), v.get("vendorProject"), v.get("product"), v.get("vulnerabilityName"),
-             v.get("dateAdded"), v.get("dueDate"), v.get("knownRansomwareCampaignUse"),
-             v.get("shortDescription"), v.get("requiredAction"), v.get("notes")) for v in vulns if v.get("cveID")])
+        con.executemany(
+            "INSERT OR REPLACE INTO kev VALUES(?,?,?,?,?,?,?,?,?,?)",
+            [
+                (
+                    v.get("cveID"),
+                    v.get("vendorProject"),
+                    v.get("product"),
+                    v.get("vulnerabilityName"),
+                    v.get("dateAdded"),
+                    v.get("dueDate"),
+                    v.get("knownRansomwareCampaignUse"),
+                    v.get("shortDescription"),
+                    v.get("requiredAction"),
+                    v.get("notes"),
+                )
+                for v in vulns
+                if v.get("cveID")
+            ],
+        )
     return len(vulns), d.get("catalogVersion")
 
 
@@ -190,8 +223,11 @@ def _toplist(con, body: bytes, name: str) -> tuple[int, str | None]:
     with con:
         con.execute("DELETE FROM allow_domain WHERE list=?", (name,))
         # keep the better (lower) rank when both lists contain a domain
-        con.executemany("""INSERT INTO allow_domain(domain,rank,list) VALUES(?,?,?)
-                           ON CONFLICT(domain) DO UPDATE SET rank=min(rank,excluded.rank)""", rows)
+        con.executemany(
+            """INSERT INTO allow_domain(domain,rank,list) VALUES(?,?,?)
+                           ON CONFLICT(domain) DO UPDATE SET rank=min(rank,excluded.rank)""",
+            rows,
+        )
         ids = [r[0] for r in con.execute("SELECT id FROM indicator WHERE type IN ('domain','url')")]
         store.rescore(con, ids)
     return len(rows), None
@@ -259,23 +295,30 @@ def _threatfox(con, body: bytes) -> tuple[int, str | None]:
     with con:
         for rec in _walk_iocs(data):
             raw = str(rec.get("ioc_value") or rec.get("ioc") or "").strip()
-            if (rec.get("ioc_type") or "").startswith("ip:port") or (raw.count(":") == 1 and raw.split(":")[1].isdigit()):
+            if (rec.get("ioc_type") or "").startswith("ip:port") or (
+                raw.count(":") == 1 and raw.split(":")[1].isdigit()
+            ):
                 raw = raw.rsplit(":", 1)[0]
             res = store.ioc.detect(raw)
             if not res or (res[0] == "ip" and not store.ioc.is_public_ip(res[1])):
                 continue
             tags = rec.get("tags")
-            detail = {k: v for k, v in {
-                "malware": rec.get("malware_printable") or rec.get("malware"),
-                "threat": rec.get("threat_type"),
-                "confidence": rec.get("confidence_level"),
-                "reference": rec.get("reference"),
-                "source_time": rec.get("first_seen_utc") or rec.get("first_seen"),
-                "tags": ",".join(tags) if isinstance(tags, list) else tags,
-            }.items() if v}
+            detail = {
+                k: v
+                for k, v in {
+                    "malware": rec.get("malware_printable") or rec.get("malware"),
+                    "threat": rec.get("threat_type"),
+                    "confidence": rec.get("confidence_level"),
+                    "reference": rec.get("reference"),
+                    "source_time": rec.get("first_seen_utc") or rec.get("first_seen"),
+                    "tags": ",".join(tags) if isinstance(tags, list) else tags,
+                }.items()
+                if v
+            }
             iid = store.upsert_indicator(con, res[0], res[1], t)
-            store.upsert_sighting(con, iid, "abusech-threatfox",
-                                  _TF_CATEGORY.get(rec.get("threat_type"), "malware"), t, detail)
+            store.upsert_sighting(
+                con, iid, "abusech-threatfox", _TF_CATEGORY.get(rec.get("threat_type"), "malware"), t, detail
+            )
             ids.append(iid)
         store.rescore(con, ids)
     if not ids and data:
@@ -283,8 +326,19 @@ def _threatfox(con, body: bytes) -> tuple[int, str | None]:
     return len(ids), None
 
 
-_OTX_TYPES = {"IPv4": "ip", "IPv6": "ip", "domain": "domain", "hostname": "domain", "URL": "url", "URI": "url",
-              "FileHash-MD5": "md5", "FileHash-SHA1": "sha1", "FileHash-SHA256": "sha256", "CVE": "cve", "CIDR": "cidr"}
+_OTX_TYPES = {
+    "IPv4": "ip",
+    "IPv6": "ip",
+    "domain": "domain",
+    "hostname": "domain",
+    "URL": "url",
+    "URI": "url",
+    "FileHash-MD5": "md5",
+    "FileHash-SHA1": "sha1",
+    "FileHash-SHA256": "sha256",
+    "CVE": "cve",
+    "CIDR": "cidr",
+}
 
 
 def _otx_run(con) -> tuple[int, str | None, bytes]:
@@ -292,13 +346,14 @@ def _otx_run(con) -> tuple[int, str | None, bytes]:
     key = config.api_key("otx")
     if not key:
         raise MissingKey()
-    since = db.get_meta(con, "otx:since") or \
-        datetime.fromtimestamp(db.now() - 30 * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    since = db.get_meta(con, "otx:since") or datetime.fromtimestamp(db.now() - 30 * 86400, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S"
+    )
     url = "https://otx.alienvault.com/api/v1/pulses/subscribed"
     params = {"limit": 50, "modified_since": since}
     t, ids, newest, pages, digest = db.now(), [], since, 0, hashlib.sha256()
     with httpx.Client(timeout=60, headers={"User-Agent": UA, "X-OTX-API-KEY": key}) as client:
-        while url and pages < 20:                      # at most 1,000 pulses per run
+        while url and pages < 20:  # at most 1,000 pulses per run
             r = client.get(url, params=params)
             if r.status_code in (401, 403):
                 raise RuntimeError(f"HTTP {r.status_code}: the OTX key was rejected. Check it on the Settings page.")
@@ -309,13 +364,18 @@ def _otx_run(con) -> tuple[int, str | None, bytes]:
             with con:
                 for pulse in data.get("results", []):
                     newest = max(newest, (pulse.get("modified") or "")[:19])
-                    fams = [m.get("display_name") or m.get("id") if isinstance(m, dict) else str(m)
-                            for m in pulse.get("malware_families") or []]
+                    fams = [
+                        m.get("display_name") or m.get("id") if isinstance(m, dict) else str(m)
+                        for m in pulse.get("malware_families") or []
+                    ]
                     att = [a.get("id") if isinstance(a, dict) else str(a) for a in pulse.get("attack_ids") or []]
-                    detail = {"pulse": (pulse.get("name") or "")[:110], "author": pulse.get("author_name"),
-                              "malware": fams[0] if fams else None,
-                              "tags": ",".join((pulse.get("tags") or [])[:6]),
-                              "attack": ",".join(a for a in att if a)[:200]}
+                    detail = {
+                        "pulse": (pulse.get("name") or "")[:110],
+                        "author": pulse.get("author_name"),
+                        "malware": fams[0] if fams else None,
+                        "tags": ",".join((pulse.get("tags") or [])[:6]),
+                        "attack": ",".join(a for a in att if a)[:200],
+                    }
                     detail = {k: v for k, v in detail.items() if v}
                     for ind in pulse.get("indicators") or []:
                         typ = _OTX_TYPES.get(ind.get("type"))
@@ -334,9 +394,22 @@ def _otx_run(con) -> tuple[int, str | None, bytes]:
     return len(ids), f"pulses modified since {since[:10]}", digest.digest()
 
 
-_MISP_TYPES = {"ip-dst": "ip", "ip-src": "ip", "ip-dst|port": "ip", "ip-src|port": "ip", "domain": "domain",
-               "hostname": "domain", "domain|ip": "domain", "url": "url", "md5": "md5", "sha1": "sha1",
-               "sha256": "sha256", "filename|md5": "md5", "filename|sha1": "sha1", "filename|sha256": "sha256"}
+_MISP_TYPES = {
+    "ip-dst": "ip",
+    "ip-src": "ip",
+    "ip-dst|port": "ip",
+    "ip-src|port": "ip",
+    "domain": "domain",
+    "hostname": "domain",
+    "domain|ip": "domain",
+    "url": "url",
+    "md5": "md5",
+    "sha1": "sha1",
+    "sha256": "sha256",
+    "filename|md5": "md5",
+    "filename|sha1": "sha1",
+    "filename|sha256": "sha256",
+}
 _HASHES = {"md5", "sha1", "sha256"}
 
 
@@ -354,6 +427,7 @@ def _circl_run(con) -> tuple[int, str | None, bytes]:
     """MISP feed: manifest.json lists events. Oldest-first, ≤100 events per run (4 parallel downloads),
     remembering the last event timestamp so the next run continues. Window: last 365 days."""
     from concurrent.futures import ThreadPoolExecutor
+
     base = "https://www.circl.lu/doc/misp/feed-osint/"
     done = int(db.get_meta(con, "circl:since") or 0)
     floor = db.now() - 365 * 86400
@@ -361,9 +435,11 @@ def _circl_run(con) -> tuple[int, str | None, bytes]:
         r = client.get(base + "manifest.json")
         r.raise_for_status()
         manifest = r.json()
-        pending = sorted((int(v.get("timestamp", 0)), k, v.get("info", "")) for k, v in manifest.items()
-                         if int(v.get("timestamp", 0)) > max(done, floor)
-                         and not str(v.get("info", "")).startswith(_CIRCL_SKIP))
+        pending = sorted(
+            (int(v.get("timestamp", 0)), k, v.get("info", ""))
+            for k, v in manifest.items()
+            if int(v.get("timestamp", 0)) > max(done, floor) and not str(v.get("info", "")).startswith(_CIRCL_SKIP)
+        )
         batch = pending[:100]
         with ThreadPoolExecutor(max_workers=4) as pool:
             events = list(pool.map(lambda item: _circl_event(client, base, item[1]), batch))
@@ -398,23 +474,30 @@ def _circl_run(con) -> tuple[int, str | None, bytes]:
         store.rescore(con, list(set(ids)))
         db.set_meta(con, "circl:since", newest)
     left = len(pending) - len(batch)
-    return len(set(ids)), f"{len(batch)} events this run, {left} still to fetch" if left else "up to date", \
-        hashlib.sha256(json.dumps(sorted(manifest)).encode()).digest()
+    return (
+        len(set(ids)),
+        f"{len(batch)} events this run, {left} still to fetch" if left else "up to date",
+        hashlib.sha256(json.dumps(sorted(manifest)).encode()).digest(),
+    )
 
 
 def _reports_run(con):
     from . import reports
+
     return reports.run(con)
 
 
 def _warninglists_run(con):
     from . import warninglists
     import hashlib
+
     with httpx.Client(timeout=60, follow_redirects=True, headers={"User-Agent": UA}) as client:
+
         def fetch(url):
             r = client.get(url)
             r.raise_for_status()
             return r.content
+
         n, note = warninglists.build(fetch)
         cleaned = __import__("threatsieve.reports", fromlist=["clean_existing"]).clean_existing(con)
     if cleaned["removed"]:
@@ -435,15 +518,23 @@ def _tlds(con, body):
 
 def _attack(con, body):
     from . import reports
+
     return reports.attack_run(con, body)
 
 
-CUSTOM = {"otx-pulses": _otx_run, "circl-osint": _circl_run, "blog-reports": _reports_run,
-          "misp-warninglists": _warninglists_run}
+CUSTOM = {
+    "otx-pulses": _otx_run,
+    "circl-osint": _circl_run,
+    "blog-reports": _reports_run,
+    "misp-warninglists": _warninglists_run,
+}
 
 
 PARSERS = {
-    "ipsum": _ipsum, "spamhaus-asndrop": _asndrop, "tor-exits": _tor, "cisa-kev": _kev,
+    "ipsum": _ipsum,
+    "spamhaus-asndrop": _asndrop,
+    "tor-exits": _tor,
+    "cisa-kev": _kev,
     "tranco": lambda con, b: _toplist(con, b, "tranco"),
     "umbrella": lambda con, b: _toplist(con, b, "umbrella"),
     "iptoasn": _iptoasn,
@@ -480,7 +571,7 @@ def run(feed_id: str, force: bool = False) -> dict:
         _record(con, feed_id, ok=True, count=count, body=body, source_date=source_date)
         log.info("collected %s: %s items", feed_id, count)
         return {"feed": feed_id, "status": "ok", "items": count}
-    except Exception as exc:          # recorded and shown on the Feeds page
+    except Exception as exc:  # recorded and shown on the Feeds page
         msg = f"{type(exc).__name__}: {exc}"[:300]
         log.warning("collector %s failed: %s", feed_id, msg)
         _record(con, feed_id, ok=False, error=msg)
