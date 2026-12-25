@@ -6,6 +6,7 @@ python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or
 python -m threatsieve.cli aggregate         merge pending IntelMQ events
 python -m threatsieve.cli rescore           recompute every score
 python -m threatsieve.cli stats             counts per type/verdict and feed health
+python -m threatsieve.cli demo-seed         fill an empty database with demo data (THREATSIEVE_VAR must point elsewhere)
 """
 
 from __future__ import annotations
@@ -63,6 +64,18 @@ def cmd_stats() -> None:
         print(f"  {r['status']:<10} {r['feed'].id:<24} {r['message'][:80]}")
 
 
+def cmd_demo_seed() -> int:
+    from . import config, demo
+
+    if config.VAR.resolve() == (config.ROOT / "var").resolve():
+        print("Refusing: demo data goes in its own folder (set THREATSIEVE_VAR, as ./threatsieve.sh demo does).")
+        return 2
+    db.init()
+    with db.session() as con:
+        print("demo data:", demo.seed(con))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__)
@@ -81,6 +94,8 @@ def main(argv: list[str]) -> int:
             print("changed:", store.rescore(con))
     elif cmd == "stats":
         cmd_stats()
+    elif cmd == "demo-seed":
+        return cmd_demo_seed()
     else:
         print(__doc__)
         return 1

@@ -318,6 +318,8 @@ NOT_FOUND_OK = {"internetdb", "greynoise", "crowdsec", "pulsedive", "virustotal"
 
 def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
     """Return {'state': ok|notfound|error|nokey|quota, 'data':…, 'fetched_at':…} using the cache when fresh."""
+    if config.DEMO:
+        return {"state": "error", "data": {"_error": config.DEMO_OFF}, "fetched_at": None}
     con = db.connect()
     try:
         c = cached(con, p, type_, value)

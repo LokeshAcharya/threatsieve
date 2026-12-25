@@ -12,6 +12,7 @@
 #   ./threatsieve.sh desktop     add "Threatsieve" to your applications menu
 #   ./threatsieve.sh certstream  install the local CertStream server for the certificate watch (optional)
 #   ./threatsieve.sh test        run the unit tests (offline, uses a temporary data folder)
+#   ./threatsieve.sh demo        try it with made-up data (own folder var/demo, port 8801, no feeds or network)
 #   ./threatsieve.sh --background   start without keeping the terminal (used by the menu entry)
 set -euo pipefail
 
@@ -301,6 +302,28 @@ EOF
 
 cmd_logs() { touch "$LOG/threatsieve.log"; exec tail -n 40 -F "$LOG/threatsieve.log" "$LOG/app.out" "$VAR"/intelmq/var/log/*.log; }
 
+cmd_demo() {
+  # Made-up data in its own folder; never touches var/threatsieve.db. Feeds, lookups and the
+  # certificate watch are off, so nothing is downloaded or sent anywhere.
+  [[ -x $PY ]] || die "Not installed yet; run ./threatsieve.sh install"
+  local dvar="$VAR/demo" dport="${THREATSIEVE_DEMO_PORT:-8801}" pid
+  URL="http://127.0.0.1:$dport"
+  gui_up && die "Something already answers on port $dport. Stop it, or use THREATSIEVE_DEMO_PORT=8802 ./threatsieve.sh demo"
+  mkdir -p "$dvar/log"
+  rm -f "$dvar/threatsieve.db" "$dvar/threatsieve.db-wal" "$dvar/threatsieve.db-shm"   # a fresh demo every time
+  export THREATSIEVE_VAR="$dvar" THREATSIEVE_DEMO=1 THREATSIEVE_PORT="$dport"
+  "$PY" -m threatsieve.cli demo-seed >/dev/null || die "Could not create the demo data"
+  ok "Demo data ready in $dvar"
+  "$PY" -m threatsieve.app >>"$dvar/log/app.out" 2>&1 &
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true; say "Demo stopped."; exit 0' INT TERM
+  for _ in $(seq 1 30); do gui_up && break; kill -0 "$pid" 2>/dev/null || die "The demo GUI failed to start; see $dvar/log/app.out"; sleep 1; done
+  gui_up || { kill "$pid" 2>/dev/null; die "The demo GUI did not answer within 30 s; see $dvar/log/app.out"; }
+  ok "Demo running at $URL (Ctrl+C stops it)"
+  open_gui
+  wait "$pid" || true
+}
+
 cmd_update() {
   [[ -x $PY ]] || die "Run ./threatsieve.sh install first"
   "$PY" -m threatsieve.cli collect
@@ -323,6 +346,7 @@ case "${1:-run}" in
   update) cmd_update ;;
   desktop) cmd_desktop ;;
   certstream) cmd_certstream ;;
+  demo) cmd_demo ;;
   test) [[ -x $VENV/bin/python ]] || die "Not installed yet; run ./threatsieve.sh install"; cd "$ROOT" && exec "$VENV/bin/python" -m unittest discover -s tests -v ;;
   -h|--help|help) sed -n '2,/^set -euo/{/^#/p}' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "Unknown command '$1'. Try ./threatsieve.sh help" ;;

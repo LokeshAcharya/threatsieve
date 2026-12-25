@@ -37,6 +37,9 @@ def _migrate_old_names() -> None:
 _migrate_old_names()
 
 HOST = "127.0.0.1"
+# Demo mode (./threatsieve.sh demo): synthetic data in var/demo, no feeds, no lookups, no network.
+DEMO = os.environ.get("THREATSIEVE_DEMO") == "1"
+DEMO_OFF = "Turned off in demo mode: the demo uses made-up data and never contacts outside services."
 PORT = int(os.environ.get("THREATSIEVE_PORT", "8800"))
 
 # API providers that can take a key. Keys are entered in the GUI (Settings page).

@@ -154,6 +154,7 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 /* ---------- pills, verdicts, tags ---------- */
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:4px;font-size:11.5px;font-weight:500;
   white-space:nowrap;line-height:1;background:var(--cb,var(--unk-bg));color:var(--c,var(--unk));border:1px solid var(--cl,var(--unk-line))}
+.demo-pill{background:var(--sus-bg);color:var(--sus);border:1px solid var(--sus-line)}
 .pill.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--cs,currentColor)}
 .pill svg{width:12px;height:12px}
 .v-malicious,.h-error,.c-bad{--c:var(--mal);--cb:var(--mal-bg);--cl:var(--mal-line);--cs:var(--mal-solid)}

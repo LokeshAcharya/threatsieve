@@ -8,7 +8,7 @@
 <script>try{var t=localStorage.getItem('threatsieve-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="preload" href="/static/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css?v={{ version }}-5">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}-7">
 <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
@@ -45,6 +45,7 @@
         <kbd>/</kbd>
       </form>
       <span class="spacer"></span>
+      {% if demo %}<span class="pill demo-pill" title="Made-up data on documentation-only addresses. Feeds, lookups and the certificate watch are off.">Demo data</span>{% endif %}
       <button class="btn sm ghost theme-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick="document.getElementById('keys').showModal()">?</button>
       <button class="btn sm ghost theme-btn" id="theme" type="button" aria-label="Theme" title="Theme: follow system">{{ icon('theme') }}</button>
     </header>

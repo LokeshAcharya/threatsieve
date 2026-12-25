@@ -1,4 +1,4 @@
 {% set running = bots.values()|select('equalto','running')|list|length %}
-<div class="row small"><span class="pill dot {{ 'h-ok' if running and running == bots|length else 'h-error' }}">{{ running }}/{{ bots|length }} bots</span>
+<div class="row small">{% if demo %}<span class="pill" title="The demo runs no feeds and contacts no outside services">Demo · feeds off</span>{% else %}<span class="pill dot {{ 'h-ok' if running and running == bots|length else 'h-error' }}">{{ running }}/{{ bots|length }} bots</span>{% endif %}
 {% if bad %}<a class="pill dot h-stale" href="/feeds">{{ bad }} feed issue{{ 's' if bad != 1 }}</a>{% endif %}</div>
 {% if pending %}<div class="small muted">{{ num(pending) }} events being processed</div>{% endif %}

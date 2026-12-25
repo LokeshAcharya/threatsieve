@@ -17,6 +17,8 @@ _LOG_TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
 
 
 def bot_status(max_age: float = 10.0) -> dict:
+    if config.DEMO:
+        return {}
     with _lock:
         if time.monotonic() - _status_cache["t"] < max_age:
             return _status_cache["data"]
@@ -115,6 +117,8 @@ def feeds_overview() -> list[dict]:
 
 
 def set_enabled(feed_id: str, enabled: bool) -> None:
+    if config.DEMO:
+        return
     f = FEEDS_BY_ID[feed_id]
     with db.session() as con:
         con.execute(
@@ -129,6 +133,8 @@ def set_enabled(feed_id: str, enabled: bool) -> None:
 
 
 def fetch_now(feed_id: str) -> str:
+    if config.DEMO:
+        return config.DEMO_OFF
     f = FEEDS_BY_ID[feed_id]
     if f.kind == "intelmq":
         # A collector downloads as soon as it starts, so a restart = fetch now.

@@ -12,7 +12,7 @@
   <div class="examples"><span>Try</span>
     {% for r in d.new_mal[:2] %}<a href="{{ ind_url(r.type, r.value) }}">{{ r.value|truncate(32, True) }}</a>{% endfor %}
     {% if d.kev %}<a href="{{ ind_url('cve', d.kev[0].cve) }}">{{ d.kev[0].cve }}</a>{% endif %}
-    <a href="{{ ind_url('asn', 'AS13335') }}">AS13335</a>
+    {% set asn_example = 'AS64501' if demo else 'AS13335' %}<a href="{{ ind_url('asn', asn_example) }}">{{ asn_example }}</a>
   </div>
 </div>
 

@@ -9,9 +9,13 @@ firewall, Pi-hole or MISP.
 
 ```
 ./threatsieve.sh          # installs on first run, starts everything, opens the GUI at http://127.0.0.1:8800
+./threatsieve.sh demo     # or try it first with made-up data: no feeds, no network, port 8801
 ```
 
 ![Overview](docs/screenshots/overview.png)
+
+*Screenshots use the built-in demo data: documentation-only addresses (RFC 5737, RFC 3849, RFC 5398,
+RFC 2606), fictional malware and reports, and real CISA KEV entries and ATT&CK names.*
 
 ## What it does
 
@@ -53,7 +57,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 49 offline tests (`./threatsieve.sh test`), including SQL-injection and XML-attack tests, plus `ruff` lint and format checks, run by GitHub Actions on every push.
+- **Tests:** 59 offline tests (`./threatsieve.sh test`), including SQL-injection and XML-attack tests, plus `ruff` lint and format checks, run by GitHub Actions on every push.
 
 ***REMOVED***
 
@@ -68,6 +72,7 @@ so it can feed them.
 ./threatsieve.sh certstream    install the local CertStream server (optional)
 ./threatsieve.sh desktop       add it to your applications menu
 ./threatsieve.sh test          run the unit tests
+./threatsieve.sh demo          made-up data in var/demo on port 8801; feeds, lookups and network off
 ```
 
 Keyboard: `/` search · `g o` overview · `g i` indicators · `g c` cases · `g r` reports · `?` all shortcuts.

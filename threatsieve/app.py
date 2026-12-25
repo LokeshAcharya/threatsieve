@@ -76,17 +76,21 @@ def main() -> None:
     setup_logging()
     db.init()
     t = threading.Thread(target=scheduler, name="scheduler", daemon=True)
-    t.start()
     from . import certwatch
 
-    certwatch.start()  # idles until enabled on the Watchlist page
+    if config.DEMO:
+        log.info("demo mode: data folder %s; feeds, lookups and the certificate watch are off", config.VAR)
+    else:
+        t.start()
+        certwatch.start()  # idles until enabled on the Watchlist page
     log.info("starting web GUI on http://%s:%s", config.HOST, config.PORT)
     try:
         uvicorn.run("threatsieve.web:app", host=config.HOST, port=config.PORT, log_level="warning", access_log=False)
     finally:
         certwatch.stop()
         _stop.set()
-        t.join(timeout=20)
+        if t.is_alive():
+            t.join(timeout=20)
         log.info("stopped")
 
 

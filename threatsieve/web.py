@@ -23,6 +23,7 @@ from . import (
     cases,
     config,
     db,
+    demo,
     enrich,
     exports,
     graph,
@@ -87,6 +88,7 @@ tpl.env.globals["qperiod"] = enrich.quota_period
 def page(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx.setdefault("nav", name.split(".")[0])
     ctx["watch_hits"] = _watch_hit_count()
+    ctx["demo"] = config.DEMO
     with db.session() as con:
         ctx["open_case_count"] = con.execute("SELECT count(*) FROM case_file WHERE status='open'").fetchone()[0]
     return tpl.TemplateResponse(request, name, ctx)
@@ -456,7 +458,13 @@ def _timeline(sightings: list[dict], t: int) -> dict:
 
 
 def _source_names() -> dict:
-    return {s[0]: s[1] for s in reports.SOURCES}
+    names = {s[0]: s[1] for s in reports.SOURCES}
+    names[demo.SOURCE] = demo.SOURCE_NAME  # reports made up for the demo are never credited to a real publisher
+    return names
+
+
+def _sources() -> list:
+    return [(demo.SOURCE, demo.SOURCE_NAME)] if config.DEMO else reports.SOURCES
 
 
 @app.get("/reports", response_class=HTMLResponse)
@@ -507,7 +515,7 @@ def reports_page(request: Request, source: str = "", q: str = "", page_no: int =
         pages=max(1, -(-total // per)),
         source=source,
         q=q,
-        sources=reports.SOURCES,
+        sources=_sources(),
         source_names=_source_names(),
         state=state,
         nav="reports",
@@ -1031,6 +1039,8 @@ def watchlist(request: Request, msg: str = ""):
 
 @app.post("/certwatch")
 async def certwatch_save(request: Request):
+    if config.DEMO:
+        return RedirectResponse("/watchlist?msg=" + quote(config.DEMO_OFF), status_code=303)
     form = await request.form()
     s = config.load_settings()
     s["certwatch_enabled"] = bool(form.get("enabled"))
@@ -1207,5 +1217,7 @@ def status_partial(request: Request):
     rows = health.feeds_overview()
     bad = sum(1 for r in rows if r["status"] in ("error", "stale"))
     return tpl.TemplateResponse(
-        request, "_status.html", {"bad": bad, "pending": aggregator.pending_events(), "bots": health.bot_status()}
+        request,
+        "_status.html",
+        {"bad": bad, "pending": aggregator.pending_events(), "bots": health.bot_status(), "demo": config.DEMO},
     )
