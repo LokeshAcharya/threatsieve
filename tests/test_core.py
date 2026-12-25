@@ -9,12 +9,13 @@ import tempfile
 import unittest
 from typing import ClassVar
 
-_TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
-os.environ["THREATSIEVE_VAR"] = _TMP.name
+if "THREATSIEVE_VAR" not in os.environ:  # one temporary data folder shared by all test modules
+    _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
+    os.environ["THREATSIEVE_VAR"] = _TMP.name
 
 from threatsieve import collectors, config, db, exports, ioc, scoring, store
 
-assert str(config.VAR) == _TMP.name, "tests must not run against the real var/ folder"
+assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
 NOW = 1_800_000_000
 
