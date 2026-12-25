@@ -21,14 +21,12 @@
   {% for m in watch %}<a class="mono" href="{{ ind_url(m.w.type, m.w.value) }}">{{ m.w.value }}</a> ({{ m.hits|length }}){{ ', ' if not loop.last }}{% endfor %}
   · <a href="/watchlist">Review</a></div></div>
 {% endif %}
-{% if pending > 50000 %}
-<div class="notice warn toast">{{ num(pending) }} new events from IntelMQ are still being merged; the numbers will rise for a minute or two.</div>
-{% endif %}
+{% include "_catchup.html" %}
 
 <section class="stats" aria-label="Summary">
   <div><div class="label">Malicious</div><div class="val bad">{{ num(mal) }}</div><div class="sub">score 70 or more</div></div>
   <div><div class="label">Suspicious</div><div class="val">{{ num(sus) }}</div><div class="sub">score 40–69</div></div>
-  <div><div class="label">New in 24 h</div><div class="val">{{ num(d.new24) }}</div><div class="sub">first seen since yesterday</div></div>
+  <div><div class="label">New in 24 h</div><div class="val">{{ num(d.new24) }}</div><div class="sub">{{ 'still catching up' if catchup else 'first seen since yesterday' }}</div></div>
   <div><div class="label">Feeds working</div><div class="val {{ 'good' if healthy == enabled else 'warn' }}">{{ healthy }}<span class="faint" style="font-size:16px">/{{ enabled }}</span></div>
     <div class="sub">{% if problems %}<a href="/feeds">{{ problems|length }} need{{ 's' if problems|length == 1 }} attention</a>{% else %}all on schedule{% endif %}{% if waiting %} · <a href="/settings#keys">{{ waiting }} need a key</a>{% endif %}</div></div>
 </section>
@@ -44,6 +42,7 @@
         <td>{{ verdict(r.verdict) }}</td><td>{{ scorebar(r.score, r.verdict) }}</td>
         <td>{{ tags(r.tags|fromjson, 2) }}</td><td class="right muted nowrap small">{{ ago(r.first_seen) }}</td></tr>{% endfor %}</tbody>
     </table></div>
+    {% elif catchup %}<div class="empty"><b>Still catching up</b>New indicators show here once the feeds are fetched and merged.</div>
     {% else %}<div class="empty"><b>Nothing new in the last 24 hours</b>New indicators appear here as feeds update.</div>{% endif %}
   </section>
 

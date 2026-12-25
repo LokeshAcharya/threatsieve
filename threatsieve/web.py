@@ -192,16 +192,18 @@ def dashboard(request: Request):
     waiting = sum(1 for f in feeds if f["enabled"] and f["status"] == "nokey")  # not broken, just no key yet
     enabled = sum(1 for f in feeds if f["enabled"]) - waiting
     problems = [f for f in feeds if f["status"] in ("error", "stale", "unchanged")]
+    pending = aggregator.pending_events()
     return page(
         request,
         "dashboard.html",
+        catchup=health.catch_up(feeds, pending),
         d=d,
         healthy=healthy,
         enabled=enabled,
         problems=problems,
         waiting=waiting,
         watch=_watch_matches(limit=5),
-        pending=aggregator.pending_events(),
+        pending=pending,
         verdict_order=VERDICT_ORDER,
     )
 
@@ -668,7 +670,7 @@ def feeds_page(request: Request, msg: str = ""):
     rows = health.feeds_overview()
     counts = {
         s: sum(1 for r in rows if r["status"] == s)
-        for s in ("ok", "pending", "stale", "error", "unchanged", "nokey", "disabled")
+        for s in ("ok", "updating", "pending", "stale", "error", "unchanged", "nokey", "disabled")
     }
     return page(request, "feeds.html", rows=rows, counts=counts, msg=msg, pending=aggregator.pending_events())
 
@@ -1210,6 +1212,12 @@ def api_lookup(q: str):
         "asn": asn,
         "sightings": [{**s, "detail": db.loads(s["detail"], {})} for s in sightings],
     }
+
+
+@app.get("/partials/catchup", response_class=HTMLResponse)
+def catchup_partial(request: Request, shown: int = 0):
+    """Polled by the overview's catching-up banner; says "caught up" once, then stops polling."""
+    return tpl.TemplateResponse(request, "_catchup.html", {"catchup": health.catch_up(), "shown": shown})
 
 
 @app.get("/partials/status", response_class=HTMLResponse)

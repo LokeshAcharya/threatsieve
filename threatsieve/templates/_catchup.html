@@ -1,0 +1,11 @@
+{% if catchup %}
+<div id="catchup" class="notice warn toast" role="status" hx-get="/partials/catchup?shown=1" hx-trigger="every 5s" hx-swap="outerHTML">
+  <div><b>Catching up after the start.</b>
+    {{ catchup.done }} of {{ catchup.total }} feeds up to date{% if catchup.pending %} · {{ num(catchup.pending) }} events still to merge{% endif %}.
+    The numbers below are incomplete until this finishes, usually within a few minutes.
+    {% if catchup.total and catchup.done < catchup.total %}<div class="meter" aria-hidden="true"><span style="width:{{ (100 * catchup.done / catchup.total)|round|int }}%"></span></div>{% endif %}</div>
+</div>
+{% elif shown %}
+<div id="catchup" class="notice good toast" role="status"><div><b>Caught up.</b> Every feed has reported and the events are merged.
+  <a href="/">Reload</a> for the current numbers.</div></div>
+{% endif %}

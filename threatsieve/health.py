@@ -1,4 +1,4 @@
-"""Feed health (healthy / stale / error / not changing / disabled) and IntelMQ bot control."""
+"""Feed health (healthy / updating / stale / error / not changing / disabled) and IntelMQ bot control."""
 
 from __future__ import annotations
 
@@ -8,8 +8,19 @@ import subprocess
 import threading
 import time
 
-from . import config, db, intelmq_conf
+from . import aggregator, config, db, intelmq_conf
 from .feeds import FEEDS, FEEDS_BY_ID
+
+# After a start, feeds are fetched one after another and IntelMQ's events are merged in batches, so for
+# a few minutes the data is incomplete. Within this window a feed that is overdue but not yet fetched
+# is "updating", not "stale", and the overview says it is catching up.
+STARTED = time.time()  # start of this process: the app process runs the scheduler
+CATCHUP_WINDOW = 20 * 60  # still overdue after this: really stale
+CATCHUP_EVENTS = 1000  # events waiting to be merged that make the numbers visibly incomplete
+# Events arrive in bursts and are merged every 15 s, so the queue dips between batches. Catching up ends
+# only after it has stayed quiet longer than one merge cycle (seen live: dips to ~800 mid catch-up).
+CATCHUP_QUIET = 20
+_last_busy = 0.0
 
 _status_cache: dict = {"t": 0.0, "data": {}}
 _lock = threading.Lock()
@@ -56,8 +67,13 @@ def last_log_error(bot_id: str) -> tuple[str | None, str | None]:
     return None, None
 
 
+def overdue(f, last_ok: int | None, t: int) -> bool:
+    return t - (last_ok or 0) > 2 * f.interval + 3600
+
+
 def feeds_overview() -> list[dict]:
     t = db.now()
+    starting = time.time() - STARTED < CATCHUP_WINDOW
     statuses = bot_status()
     with db.session() as con:
         state = {r["feed"]: dict(r) for r in con.execute("SELECT * FROM feed_state")}
@@ -99,7 +115,9 @@ def feeds_overview() -> list[dict]:
             row.update(status="error", message=f"{err[0]}: {err[1]}")
         elif not last_ok:
             row.update(status="pending", message="Waiting for the first fetch")
-        elif t - last_ok > 2 * f.interval + 3600:
+        elif starting and last_ok < STARTED and overdue(f, last_ok, t):
+            row.update(status="updating", message=f"Fetching after a break (last data {(t - last_ok) // 3600} h ago)")
+        elif overdue(f, last_ok, t):
             row.update(status="stale", message=f"No data for {(t - last_ok) // 3600} h")
         elif (
             f.kind == "native"
@@ -114,6 +132,24 @@ def feeds_overview() -> list[dict]:
             row["message"] = f.note
         out.append(row)
     return out
+
+
+def catch_up(rows: list[dict] | None = None, pending: int | None = None, now: float | None = None) -> dict | None:
+    """Progress while the tool catches up after a start, or None when the data is complete."""
+    global _last_busy
+    now = time.time() if now is None else now
+    up = now - STARTED
+    if config.DEMO or up > CATCHUP_WINDOW:
+        return None
+    rows = feeds_overview() if rows is None else rows
+    active = [r for r in rows if r["enabled"] and r["status"] not in ("nokey", "disabled")]
+    waiting = sum(1 for r in active if r["status"] in ("updating", "pending"))
+    pending = aggregator.pending_events() if pending is None else pending
+    if waiting or pending >= CATCHUP_EVENTS:
+        _last_busy = now
+    elif now - _last_busy >= CATCHUP_QUIET:
+        return None
+    return {"done": len(active) - waiting, "total": len(active), "pending": pending, "minutes": int(up // 60)}
 
 
 def set_enabled(feed_id: str, enabled: bool) -> None:

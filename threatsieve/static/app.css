@@ -160,7 +160,7 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .v-malicious,.h-error,.c-bad{--c:var(--mal);--cb:var(--mal-bg);--cl:var(--mal-line);--cs:var(--mal-solid)}
 .v-suspicious,.h-stale,.c-warn{--c:var(--sus);--cb:var(--sus-bg);--cl:var(--sus-line);--cs:var(--sus-solid)}
 .v-low,.h-unchanged{--c:var(--low);--cb:var(--low-bg);--cl:var(--low-line);--cs:var(--low-solid)}
-.v-scanner,.h-pending,.h-nokey{--c:var(--scan);--cb:var(--scan-bg);--cl:var(--scan-line);--cs:var(--scan-solid)}
+.v-scanner,.h-pending,.h-updating,.h-nokey{--c:var(--scan);--cb:var(--scan-bg);--cl:var(--scan-line);--cs:var(--scan-solid)}
 .v-context{--c:var(--ctx);--cb:var(--ctx-bg);--cl:var(--ctx-line);--cs:var(--ctx-solid)}
 .v-allowlisted,.h-ok,.c-ok{--c:var(--ok);--cb:var(--ok-bg);--cl:var(--ok-line);--cs:var(--ok-solid)}
 .v-unknown,.h-disabled,.c-neutral{--c:var(--unk);--cb:var(--unk-bg);--cl:var(--unk-line);--cs:var(--unk-solid)}
@@ -303,6 +303,8 @@ form.inline{display:inline}
 .pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px}
 .shutdown{padding:40px;text-align:center;font-size:15px}
 .toast{margin-bottom:14px}
+.notice .meter{height:4px;border-radius:2px;background:var(--sus-line);margin-top:8px;max-width:360px}
+.notice .meter span{display:block;height:100%;border-radius:2px;background:var(--sus-solid);transition:width .4s}
 
 /* ---------- threat reports + ATT&CK ---------- */
 .pill.attack{--c:var(--ink2);--cb:var(--panel2);--cl:transparent;text-decoration:none;font-family:var(--mono);font-size:11px}

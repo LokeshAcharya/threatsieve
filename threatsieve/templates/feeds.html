@@ -2,7 +2,7 @@
 {% block title %}Feeds{% endblock %}
 {% block content %}
 <div class="head"><div><h1>Feeds</h1>
-  <p>{{ counts.ok }} healthy{% for s in ['error','stale','unchanged','pending','nokey','disabled'] if counts[s] %} · {{ counts[s] }} {{ 'waiting for an API key' if s == 'nokey' else s }}{% endfor %}.
+  <p>{{ counts.ok }} healthy{% for s in ['updating','error','stale','unchanged','pending','nokey','disabled'] if counts[s] %} · {{ counts[s] }} {{ 'waiting for an API key' if s == 'nokey' else s }}{% endfor %}.
   IntelMQ collects {{ rows|selectattr('feed.kind','equalto','intelmq')|list|length }} of them; this tool collects the rest.</p></div></div>
 {% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
 {% if pending %}<div class="notice toast">{{ num(pending) }} events from IntelMQ are queued and will be merged within a minute.</div>{% endif %}
@@ -30,6 +30,7 @@
     <p><span class="pill dot h-ok">ok</span> delivered data on schedule · <span class="pill dot h-stale">stale</span> no data for over 2 intervals ·
     <span class="pill dot h-error">error</span> download or bot failure · <span class="pill dot h-unchanged">unchanged</span> provider stopped updating ·
     <span class="pill dot h-pending">pending</span> first download not done yet ·
+    <span class="pill dot h-updating">updating</span> overdue after a break, fetching now ·
     <span class="pill dot h-nokey">nokey</span> needs a free API key (<a href="/settings#keys">Settings</a>).</p></div>
   <div class="panel small"><h2>Logs</h2><p class="muted">IntelMQ bot logs: <code>var/intelmq/var/log/</code> · tool log: <code>var/log/threatsieve.log</code> · or run <code>./threatsieve.sh logs</code>.</p></div>
 </div>
