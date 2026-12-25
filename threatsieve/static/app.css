@@ -417,7 +417,8 @@ table.hist tbody tr:hover td{background:transparent}
 svg.graph{display:block;width:100%;height:auto;max-height:640px;font-family:var(--sans)}
 .graph .edge{stroke:var(--line2);stroke-width:1}
 .graph .edge.h2{stroke-dasharray:3 3}
-.graph .grp{font-size:10px;fill:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+.graph .grp{font-size:10px;fill:var(--faint);text-transform:uppercase;letter-spacing:.06em;
+  paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .graph .node circle,.graph .node rect{fill:var(--cs,var(--unk-solid));stroke:var(--panel);stroke-width:2}
 .graph .node.report rect{fill:var(--panel);stroke:var(--ink2);stroke-width:1.5}
 .graph .node.case rect{fill:var(--ink2);stroke:var(--panel)}

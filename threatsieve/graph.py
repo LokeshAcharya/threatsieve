@@ -146,8 +146,94 @@ def neighbours(con, type_: str, value: str) -> list[dict]:
     return groups
 
 
+LABEL_CHAR_PX, LABEL_LINE_PX, LABEL_WRAP = 7.0, 12, 17  # .graph .grp: 10px uppercase, letter-spacing .06em
+NODE_CHAR_PX = 6.4  # .graph .lbl: 11.5px IBM Plex Sans
+
+
+def node_label_box(n: dict) -> tuple[float, float, float, float]:
+    """Box of a node's text label, matching where indicator.html draws it (12 px beside the dot)."""
+    w = len(n["short"]) * NODE_CHAR_PX
+    x = n["x"] + (12 if n["anchor"] == "start" else (-12 if n["anchor"] == "end" else 0))
+    left = x if n["anchor"] == "start" else (x - w if n["anchor"] == "end" else x - w / 2)
+    base = n["y"] + 4 + n["dy"]
+    return (left, base - 11, left + w, base + 3)
+
+
+def _key(node: dict) -> tuple:
+    return (node.get("type") or node.get("kind"), node.get("href") or node.get("value"))
+
+
+def _dedupe(center: dict, groups: list[dict]) -> list[dict]:
+    """Draw every indicator once: a node already shown in an earlier group (or as a 2nd-hop child, or the
+    centre itself) is left out of later groups. The list view still shows every relation."""
+    seen = {(center.get("type"), center.get("value"))}
+    out = []
+    for g in groups:
+        nodes = []
+        for n in g["nodes"]:
+            if _key(n) in seen:
+                continue
+            seen.add(_key(n))
+            kids = [k for k in n.get("children", []) if _key(k) not in seen]
+            seen.update(_key(k) for k in kids)
+            nodes.append(dict(n, children=kids) if "children" in n else n)
+        if nodes:
+            out.append(dict(g, nodes=nodes))
+    return out
+
+
+def _wrap(text: str) -> list[str]:
+    """One line, or two split at the space nearest the middle."""
+    if len(text) <= LABEL_WRAP or " " not in text:
+        return [text]
+    mid = len(text) / 2
+    cut = min((i for i, ch in enumerate(text) if ch == " "), key=lambda i: abs(i - mid))
+    return [text[:cut], text[cut + 1 :]]
+
+
+def label_box(x: float, y: float, anchor: str, lines: list[str]) -> tuple[float, float, float, float]:
+    """(left, top, right, bottom) of a group label whose first baseline is at (x, y)."""
+    w = max(len(line) for line in lines) * LABEL_CHAR_PX
+    left = x if anchor == "start" else (x - w if anchor == "end" else x - w / 2)
+    top = y - 9
+    return (left, top, left + w, top + LABEL_LINE_PX * len(lines))
+
+
+def _overlap(a, b, margin: float = 2) -> bool:
+    return a[0] < b[2] + margin and b[0] < a[2] + margin and a[1] < b[3] + margin and b[1] < a[3] + margin
+
+
+def _area(a, b) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return max(0.0, w) * max(0.0, h)
+
+
+def _place_label(lines, a0, span, taken, inner):
+    """A spot inside the sector, inside the ring, that hits nothing already drawn; if every spot hits
+    something, the one with the least overlap."""
+    best, best_cost = None, None
+    for d in (R1 - 58, R1 - 76, R1 - 42, R1 - 94, R1 - 30, R1 - 110, R1 - 124):
+        for frac in (0.5, 0.35, 0.65, 0.2, 0.8, 0.08, 0.92):
+            ang = a0 + span * frac
+            c = math.cos(ang)
+            x, y = c * d, math.sin(ang) * d + 3
+            anchor = "start" if c > 0.35 else ("end" if c < -0.35 else "middle")
+            box = label_box(x, y, anchor, lines)
+            corners = [(box[0], box[1]), (box[2], box[1]), (box[0], box[3]), (box[2], box[3])]
+            outside = sum(1 for cx, cy in corners if (cx * cx + cy * cy) ** 0.5 > inner)
+            grown = (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)
+            cost = sum(_area(grown, t) for t in taken) + 400 * outside
+            if best_cost is None or cost < best_cost:
+                best, best_cost = (round(x, 1), round(y, 1), anchor, box), cost
+            if cost == 0:
+                return best
+    return best
+
+
 def layout(center: dict, groups: list[dict], url_for) -> dict:
     """Assign x/y. Each group gets an angular sector sized by its node count."""
+    groups = _dedupe(center, groups)
     budget = MAX_NODES
     trimmed = []
     for g in groups:
@@ -159,23 +245,14 @@ def layout(center: dict, groups: list[dict], url_for) -> dict:
     # sector size: its nodes, half-weight for 2nd-hop children, plus room for the group label
     weights = [len(g["nodes"]) + 0.5 * sum(len(n.get("children", [])) for n in g["nodes"]) + 1.2 for g in trimmed]
     total = sum(weights) or 1
-    nodes, edges, labels = [], [], []
+    nodes, edges, labels, sectors = [], [], [], []
     cx = cy = 0.0
     nodes.append(dict(center, x=cx, y=cy, r=13, kind="center", label=center.get("label") or center["value"], href=None))
     a0 = -math.pi / 2
     for g, w in zip(trimmed, weights):
         span = 2 * math.pi * w / total
         n = len(g["nodes"])
-        mid = a0 + span / 2
-        c = math.cos(mid)
-        labels.append(
-            {
-                "text": g["rel"] + (f" (+{g['more']})" if g.get("more") else ""),
-                "x": round(c * (R1 - 58), 1),
-                "y": round(math.sin(mid) * (R1 - 58) + 3, 1),
-                "anchor": "start" if c > 0.35 else ("end" if c < -0.35 else "middle"),
-            }
-        )
+        sectors.append((g, a0, span))
         for i, node in enumerate(g["nodes"]):
             ang = a0 + span * (i + 1) / (n + 1)
             x, y = math.cos(ang) * R1, math.sin(ang) * R1
@@ -198,8 +275,10 @@ def layout(center: dict, groups: list[dict], url_for) -> dict:
                     "dy": 0 if abs(math.cos(ang)) > 0.2 else (18 if math.sin(ang) > 0 else -12),
                 }
             )
-            edges.append({"x1": cx, "y1": cy, "x2": round(x, 1), "y2": round(y, 1), "hop": 1})
             kids = node.get("children", [])
+            if kids:  # its children sit further out along the same direction: label it underneath instead
+                nodes[-1].update(anchor="middle", dy=20)
+            edges.append({"x1": cx, "y1": cy, "x2": round(x, 1), "y2": round(y, 1), "hop": 1})
             for j, k in enumerate(kids):
                 ka = ang + (j - (len(kids) - 1) / 2) * min(0.16, span / max(len(kids) * (n + 1), 1))
                 kx, ky = math.cos(ka) * R2, math.sin(ka) * R2
@@ -221,6 +300,17 @@ def layout(center: dict, groups: list[dict], url_for) -> dict:
                 )
                 edges.append({"x1": round(x, 1), "y1": round(y, 1), "x2": round(kx, 1), "y2": round(ky, 1), "hop": 2})
         a0 += span
+    # Group labels go last, so they can avoid every node, the centre and its label, and each other.
+    center_label = nodes[0]["label"]
+    taken = [(n["x"] - n["r"] - 2, n["y"] - n["r"] - 2, n["x"] + n["r"] + 2, n["y"] + n["r"] + 2) for n in nodes]
+    taken += [node_label_box(n) for n in nodes[1:]]
+    taken.append((-len(center_label) * 4.5, 16, len(center_label) * 4.5, 36))  # centre label, under the dot
+    for g, start, span in sectors:
+        text = g["rel"] + (f" (+{g['more']})" if g.get("more") else "")
+        lines = _wrap(text)
+        x, y, anchor, box = _place_label(lines, start, span, taken, R1 - 14)
+        taken.append(box)
+        labels.append({"text": text, "lines": lines, "x": x, "y": y, "anchor": anchor, "box": box})
     xs = [n["x"] for n in nodes] or [0]
     ys = [n["y"] for n in nodes] or [0]
     pad_x, pad_y = 190, 40

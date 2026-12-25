@@ -101,6 +101,50 @@ class GraphTests(unittest.TestCase):
         g = graph.layout({"type": "ip", "value": "10.9.9.9", "verdict": "low"}, groups, lambda t, v: "#")
         self.assertLessEqual(g["count"], graph.MAX_NODES + graph.PER_GROUP)
 
+    def test_each_indicator_is_drawn_once(self):
+        def ip(v):
+            return {"type": "ip", "value": v, "score": 80, "verdict": "malicious"}
+
+        groups = [
+            {"rel": "same /24", "more": 0, "nodes": [ip("198.51.100.24"), ip("198.51.100.25"), ip("198.51.100.9")]},
+            {"rel": "same malware: demoloader", "more": 0, "nodes": [ip("198.51.100.24"), ip("198.51.100.25")]},
+            {"rel": "listed IPs in this ASN", "more": 0, "nodes": [ip("198.51.100.23")]},  # the centre itself
+        ]
+        g = graph.layout({"type": "ip", "value": "198.51.100.23", "verdict": "malicious"}, groups, lambda t, v: v)
+        hrefs = [n["href"] for n in g["nodes"][1:]]
+        self.assertEqual(sorted(hrefs), ["198.51.100.24", "198.51.100.25", "198.51.100.9"])
+        self.assertEqual([lab["text"] for lab in g["labels"]], ["same /24"])  # emptied groups are dropped
+
+    def test_group_labels_do_not_overlap(self):
+        names = [
+            "network owner",
+            "listed network containing it",
+            "same /24",
+            "listed IPs in this ASN",
+            "same malware: demoloader",
+            "threat reports",
+            "cases",
+            "other URLs on the host",
+        ]
+        groups = [
+            {
+                "rel": name,
+                "more": 0,
+                "nodes": [
+                    {"type": "ip", "value": f"203.0.113.{i * 10 + j}", "score": 50, "verdict": "suspicious"}
+                    for j in range(1 + i % 4)
+                ],
+            }
+            for i, name in enumerate(names)
+        ]
+        g = graph.layout({"type": "ip", "value": "198.51.100.23", "verdict": "malicious"}, groups, lambda t, v: v)
+        boxes = [lab["box"] for lab in g["labels"]]
+        dots = [(n["x"] - n["r"], n["y"] - n["r"], n["x"] + n["r"], n["y"] + n["r"]) for n in g["nodes"]]
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1 :] + dots:
+                with self.subTest(label=g["labels"][i]["text"], other=b):
+                    self.assertFalse(graph._overlap(a, b, margin=0))
+
 
 class MispTests(unittest.TestCase):
     """Field sets follow PyMISP MISPEvent/MISPAttribute._fields_for_feed and MISPEvent.manifest."""

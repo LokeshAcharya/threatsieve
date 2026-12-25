@@ -197,7 +197,7 @@
     {% set b = g.box %}
     <svg viewBox="{{ b[0] }} {{ b[1] }} {{ b[2] }} {{ b[3] }}" role="img" aria-label="Relations graph with {{ g.count }} linked items" class="graph">
       {% for e in g.edges %}<line x1="{{ e.x1 }}" y1="{{ e.y1 }}" x2="{{ e.x2 }}" y2="{{ e.y2 }}" class="edge h{{ e.hop }}"/>{% endfor %}
-      {% for l in g.labels %}<text x="{{ l.x }}" y="{{ l.y }}" class="grp" text-anchor="{{ l.anchor }}">{{ l.text }}</text>{% endfor %}
+      {% for l in g.labels %}<text x="{{ l.x }}" y="{{ l.y }}" class="grp" text-anchor="{{ l.anchor }}"><title>{{ l.text }}</title>{% for line in l.lines %}<tspan x="{{ l.x }}" dy="{{ 0 if loop.first else 12 }}">{{ line }}</tspan>{% endfor %}</text>{% endfor %}
       {% for n in g.nodes %}
         {% if n.kind == 'center' %}
         <g class="node center v-{{ n.verdict }}"><circle r="{{ n.r }}" cx="{{ n.x }}" cy="{{ n.y }}"/><text x="{{ n.x }}" y="{{ n.y + 30 }}" text-anchor="middle" class="lbl strong">{{ n.label }}</text></g>
