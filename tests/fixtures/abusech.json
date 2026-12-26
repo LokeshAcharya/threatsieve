@@ -1,0 +1,268 @@
+{
+ "_note": "Shapes of real abuse.ch API responses fetched 2026-12-26; every indicator replaced with RFC 5737/2606 values or fake hashes.",
+ "bad_key": {
+  "query_status": "unknown_auth_key"
+ },
+ "mb_get_info": {
+  "data": [
+   {
+    "anonymous": 0,
+    "archive_pw": null,
+    "code_sign": null,
+    "comment": null,
+    "comments": null,
+    "delivery_method": "web_download",
+    "dhash_icon": null,
+    "file_arch": null,
+    "file_format": null,
+    "file_information": [],
+    "file_name": "sample.bin",
+    "file_size": 10599262,
+    "file_type": "apk",
+    "file_type_mime": "application/zip",
+    "first_seen": "2026-12-26 04:51:19",
+    "gimphash": null,
+    "imphash": null,
+    "intelligence": {
+     "clamav": null,
+     "downloads": "1",
+     "mail": null,
+     "uploads": "1"
+    },
+    "last_seen": null,
+    "magika": "apk",
+    "md5_hash": "9600b3fdda3c65a4e172d8e5100f1631",
+    "ole_information": [],
+    "origin_country": "US",
+    "reporter": "example-reporter",
+    "sha1_hash": "0e2a41c8c03b1b5b46cd023a81f6d8283f00f9cb",
+    "sha256_hash": "8a5af9c5a2482a70da75f0352d020fd0985ee9f038380d85d98fe101b173282c",
+    "sha3_384_hash": "179870f597cbadc26a9028990d02d25d24f0c15529e147326f992e1e3354e42c53ecc263995f9af3f76cbe20b823c719",
+    "signature": null,
+    "ssdeep": null,
+    "tags": [
+     "apk",
+     "ExampleTag"
+    ],
+    "telfhash": null,
+    "tlsh": null,
+    "trid": null,
+    "vendor_intel": {},
+    "yara_rules": null
+   }
+  ],
+  "query_status": "ok"
+ },
+ "mb_not_found": {
+  "query_status": "hash_not_found"
+ },
+ "tf_hash_ioc": {
+  "data": [
+   {
+    "confidence_level": 100,
+    "first_seen": "2026-12-26 04:26:32 UTC",
+    "id": "2121460",
+    "ioc": "dc97758c86af0813f51e347e1a1704c55f1f310b7dc1b0a763f145e996393b99",
+    "ioc_type": "sha256_hash",
+    "ioc_type_desc": "SHA256 hash of a malware sample (payload)",
+    "is_compromised": false,
+    "last_seen": null,
+    "malware": "osx.amos",
+    "malware_alias": "Atomic macOS Stealer",
+    "malware_malpedia": "https://example.org/malpedia",
+    "malware_printable": "AMOS",
+    "reference": "https://example.org/report",
+    "reporter": "example-reporter",
+    "tags": [
+     "Amos",
+     "ClickFix",
+     "Foxveil",
+     "macOS"
+    ],
+    "threat_type": "payload",
+    "threat_type_desc": "Indicator that identifies a malware sample (payload)"
+   }
+  ],
+  "query_status": "ok"
+ },
+ "tf_ip_exact": {
+  "data": "Your search did not yield any results",
+  "query_status": "no_result"
+ },
+ "tf_ip_wildcard": {
+  "data": [
+   {
+    "confidence_level": 50,
+    "first_seen": "2026-12-26 04:31:05 UTC",
+    "id": "2121463",
+    "ioc": "192.0.2.10:8787",
+    "ioc_type": "ip:port",
+    "ioc_type_desc": "ip:port combination that is used for botnet Command&control (C&C)",
+    "is_compromised": false,
+    "last_seen": null,
+    "malware": "unknown",
+    "malware_alias": null,
+    "malware_malpedia": "https://example.org/malpedia",
+    "malware_printable": "Unknown malware",
+    "reference": "https://example.org/report",
+    "reporter": "example-reporter",
+    "tags": [
+     "AOF",
+     "ARTEX",
+     "offensive-agency"
+    ],
+    "threat_type": "botnet_cc",
+    "threat_type_desc": "Indicator that identifies a botnet command&control server (C&C)"
+   }
+  ],
+  "query_status": "ok"
+ },
+ "tf_no_result": {
+  "data": "Your search did not yield any results",
+  "query_status": "no_result"
+ },
+ "tf_url": {
+  "data": [
+   {
+    "confidence_level": 95,
+    "first_seen": "2026-12-26 04:00:43 UTC",
+    "id": "2121381",
+    "ioc": "https://c2.example.com/gate.php",
+    "ioc_type": "url",
+    "ioc_type_desc": "URL that delivers a malware payload",
+    "is_compromised": false,
+    "last_seen": null,
+    "malware": "unknown",
+    "malware_alias": null,
+    "malware_malpedia": "https://example.org/malpedia",
+    "malware_printable": "Unknown malware",
+    "reference": "https://example.org/report",
+    "reporter": "example-reporter",
+    "tags": [
+     "Android",
+     "PrivaraUnmask",
+     "ExampleTag"
+    ],
+    "threat_type": "payload_delivery",
+    "threat_type_desc": "Indicator that identifies a malware distribution server (payload delivery)"
+   }
+  ],
+  "query_status": "ok"
+ },
+ "uh_host": {
+  "blacklists": {
+   "spamhaus_dbl": "not listed",
+   "surbl": "not listed"
+  },
+  "firstseen": "2026-12-26 03:25:05 UTC",
+  "host": "198.51.100.8",
+  "query_status": "ok",
+  "url_count": "12",
+  "urlhaus_reference": "https://example.org/uh",
+  "urls": [
+   {
+    "date_added": "2026-12-26 04:40:36 UTC",
+    "id": "4338805",
+    "larted": "false",
+    "reporter": "example-reporter",
+    "tags": [
+     "32-bit",
+     "elf",
+     "mipsel"
+    ],
+    "takedown_time_seconds": null,
+    "threat": "malware_download",
+    "url": "http://198.51.100.7/bins/x86",
+    "url_status": "offline",
+    "urlhaus_reference": "https://example.org/uh"
+   },
+   {
+    "date_added": "2026-12-26 04:40:34 UTC",
+    "id": "4338804",
+    "larted": "false",
+    "reporter": "example-reporter",
+    "tags": [
+     "32-bit",
+     "arm",
+     "elf"
+    ],
+    "takedown_time_seconds": null,
+    "threat": "malware_download",
+    "url": "http://198.51.100.8/a",
+    "url_status": "offline",
+    "urlhaus_reference": "https://example.org/uh"
+   },
+   {
+    "date_added": "2026-12-26 04:40:34 UTC",
+    "id": "4338803",
+    "larted": "false",
+    "reporter": "example-reporter",
+    "tags": [
+     "32-bit",
+     "elf",
+     "x86"
+    ],
+    "takedown_time_seconds": null,
+    "threat": "malware_download",
+    "url": "http://198.51.100.8/f",
+    "url_status": "offline",
+    "urlhaus_reference": "https://example.org/uh"
+   }
+  ]
+ },
+ "uh_no_results": {
+  "query_status": "no_results"
+ },
+ "uh_payload": {
+  "file_size": "957485",
+  "file_type": "html",
+  "firstseen": "2026-12-26 04:49:06",
+  "imphash": null,
+  "lastseen": null,
+  "magika": "html",
+  "md5_hash": "e7283cd08dcbe0d77d9f3188eca8c4ed",
+  "query_status": "ok",
+  "sha256_hash": "a0ee55a7dc288ba55aff9a89ed5afcba955408510cef04a117a85f7867303162",
+  "signature": null,
+  "ssdeep": null,
+  "tlsh": null,
+  "url_count": "1",
+  "urlhaus_download": "https://example.org/dl",
+  "urls": [
+   {
+    "filename": "sample.bin",
+    "firstseen": "2026-12-26",
+    "lastseen": null,
+    "url": "http://203.0.113.5/p/26",
+    "url_id": "1198558",
+    "url_status": "online",
+    "urlhaus_reference": "https://example.org/uh"
+   }
+  ],
+  "virustotal": null
+ },
+ "uh_url": {
+  "blacklists": {
+   "spamhaus_dbl": "not listed",
+   "surbl": "not listed"
+  },
+  "date_added": "2026-12-26 04:40:36 UTC",
+  "host": "198.51.100.8",
+  "id": "4338805",
+  "larted": "false",
+  "last_online": null,
+  "payloads": null,
+  "query_status": "ok",
+  "reporter": "example-reporter",
+  "tags": [
+   "32-bit",
+   "elf",
+   "mipsel"
+  ],
+  "takedown_time_seconds": null,
+  "threat": "malware_download",
+  "url": "http://198.51.100.7/bins/x86",
+  "url_status": "offline",
+  "urlhaus_reference": "https://example.org/uh"
+ }
+}

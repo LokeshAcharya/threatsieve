@@ -96,7 +96,7 @@ PROVIDERS = [
     Provider(
         "threatfox",
         "ThreatFox",
-        ("ip", "domain", "url", "md5", "sha256"),
+        ("ip", "domain", "url", "md5", "sha1", "sha256"),
         "required",
         2000,
         "day",
@@ -285,12 +285,7 @@ def _call(p: Provider, type_: str, value: str, key: str, client: httpx.Client) -
             params["key"] = key
         r = client.get("https://pulsedive.com/api/indicator.php", params=params)
     elif p.id == "threatfox":
-        body = (
-            {"query": "search_hash", "hash": value}
-            if type_ in ("md5", "sha256")
-            else {"query": "search_ioc", "search_term": value, "exact_match": True}
-        )  # default is wildcard!
-        r = client.post("https://threatfox-api.abuse.ch/api/v1/", json=body, headers={"Auth-Key": key})
+        return _threatfox(type_, value, key, client)
     elif p.id == "urlhaus":
         if type_ == "url":
             r = client.post("https://urlhaus-api.abuse.ch/v1/url/", data={"url": value}, headers={"Auth-Key": key})
@@ -311,6 +306,49 @@ def _call(p: Provider, type_: str, value: str, key: str, client: httpx.Client) -
     except ValueError:
         data = {"_text": r.text[:300]}
     return r.status_code, data if isinstance(data, dict) else {"_list": data}
+
+
+TF_API = "https://threatfox-api.abuse.ch/api/v1/"
+# ThreatFox threat types → categories, as in the bulk feed (collectors._TF_CATEGORY)
+TF_CATEGORY = {"botnet_cc": "c2", "payload_delivery": "malware", "payload": "malware"}
+
+
+def _tf_post(body: dict, key: str, client: httpx.Client) -> tuple[int, dict]:
+    r = client.post(TF_API, json=body, headers={"Auth-Key": key})
+    try:
+        data = r.json()
+    except ValueError:
+        data = {"_text": r.text[:300]}
+    return r.status_code, data if isinstance(data, dict) else {"_list": data}
+
+
+def _tf_address(ioc: str, ioc_type: str) -> str:
+    return ioc.rsplit(":", 1)[0].strip("[]") if ioc_type == "ip:port" else ioc
+
+
+def _threatfox(type_: str, value: str, key: str, client: httpx.Client) -> tuple[int, dict]:
+    """Behaviour checked against real responses on 2026-12-26:
+    - IPs are stored as "ip:port". An exact search for the bare IP finds nothing; the default
+      (wildcard) search does, and did not match a longer address (".24" did not find ".240:8787").
+      To be safe, only records whose address is exactly this IP are kept.
+    - Hashes listed as IOCs are found by search_ioc, not search_hash. search_hash finds IOCs that a
+      malware sample is linked to; it is asked only when the hash itself is not listed.
+    """
+    if type_ == "ip":
+        status, data = _tf_post({"query": "search_ioc", "search_term": value, "exact_match": False}, key, client)
+        if status == 200 and isinstance(data.get("data"), list):
+            data["data"] = [
+                x for x in data["data"] if _tf_address(str(x.get("ioc", "")), str(x.get("ioc_type", ""))) == value
+            ]
+            if not data["data"]:
+                data = {"query_status": "no_result", "data": "Your search did not yield any results"}
+        return status, data
+    status, data = _tf_post({"query": "search_ioc", "search_term": value, "exact_match": True}, key, client)
+    if status == 200 and data.get("query_status") == "no_result" and type_ in ("md5", "sha256"):
+        status, data = _tf_post({"query": "search_hash", "hash": value}, key, client)
+        if data.get("query_status") == "ok":
+            data["_via"] = "sample"
+    return status, data
 
 
 NOT_FOUND_OK = {"internetdb", "greynoise", "crowdsec", "pulsedive", "virustotal", "otx"}
@@ -414,9 +452,24 @@ def _contribution(p: Provider, data: dict, state: str) -> tuple[str, int] | None
     if p.id == "pulsedive":
         return {"critical": ("attack", 80), "high": ("attack", 65), "medium": ("attack", 40)}.get(data.get("risk"))
     if p.id == "threatfox":
-        return "c2", 85
+        items = [x for x in data.get("data") or [] if isinstance(x, dict)]
+        if not items:
+            return None
+        if data.get("_via") == "sample":  # the file is a sample linked to listed IOCs
+            return "malware", 80
+        best = max(items, key=lambda x: int(x.get("confidence_level") or 0))
+        cat = TF_CATEGORY.get(best.get("threat_type"), "malware")
+        if int(best.get("confidence_level") or 0) < 50:
+            return cat, 55
+        return cat, 85 if cat == "c2" else 80
     if p.id == "urlhaus":
-        return "malware", 80
+        # "offline" = no longer serving malware (URLhaus docs); still evidence, but weaker.
+        if "url_status" in data:  # a URL
+            return "malware", 80 if data["url_status"] != "offline" else 55
+        if "host" in data:  # a host: the newest URLs on it (up to 100)
+            urls = data.get("urls") or []
+            return "malware", 80 if any(u.get("url_status") == "online" for u in urls) else 55
+        return "malware", 80  # a payload
     if p.id == "malwarebazaar":
         return "malware", 90
     return None
@@ -579,20 +632,30 @@ def card(p: Provider, type_: str, value: str, res: dict) -> dict:
         if rf:
             L.append(("Risk factors", rf[:10]))
     elif p.id == "threatfox":
-        items = d.get("data") or []
-        out["verdict"] = ("bad", f"{len(items)} IOC records")
+        items = [x for x in d.get("data") or [] if isinstance(x, dict)]
+        via = d.get("_via") == "sample"
+        out["verdict"] = ("bad", f"sample linked to {len(items)} IOCs" if via else f"{len(items)} IOC records")
         L.append(
             (
-                "Matches",
+                "IOCs this sample is linked to" if via else "Matches",
                 [
-                    f"{x.get('malware_printable', '?')} · {x.get('threat_type_desc') or x.get('threat_type', '')}"
+                    f"{x.get('ioc', '')} · {x.get('malware_printable', '?')}"
+                    f" · {x.get('threat_type_desc') or x.get('threat_type', '')}"
                     f" · confidence {x.get('confidence_level', '?')} · first seen {(x.get('first_seen') or '')[:10]}"
                     for x in items[:10]
                 ],
             )
         )
     elif p.id == "urlhaus":
-        out["verdict"] = ("bad", d.get("url_status") or d.get("threat") or "listed")
+        if "url_status" in d:
+            out["verdict"] = ("bad" if d["url_status"] != "offline" else "warn", d["url_status"])
+        elif "host" in d:
+            urls = d.get("urls") or []
+            online = sum(u.get("url_status") == "online" for u in urls)
+            hosted = f"{int(d.get('url_count') or 0):,} malware URLs hosted here"
+            out["verdict"] = ("bad" if online else "warn", f"{hosted} · {online} of the newest {len(urls)} online")
+        else:
+            out["verdict"] = ("bad", d.get("signature") or d.get("file_type") or "known payload")
         if d.get("urls"):
             L.append(
                 (
@@ -604,6 +667,13 @@ def card(p: Provider, type_: str, value: str, res: dict) -> dict:
             ("Threat", d.get("threat")),
             ("Status", d.get("url_status")),
             ("Added", d.get("date_added")),
+            ("First seen", d.get("firstseen")),
+            (
+                "Spamhaus DBL",
+                (d.get("blacklists") or {}).get("spamhaus_dbl")
+                if (d.get("blacklists") or {}).get("spamhaus_dbl") not in (None, "not listed")
+                else None,
+            ),
             ("File type", d.get("file_type")),
             ("Signature", d.get("signature")),
         ]

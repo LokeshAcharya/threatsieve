@@ -384,7 +384,7 @@ class ProviderRuleTests(unittest.TestCase):
 
                 return R()
 
-        enrich._call(enrich.BY_ID["threatfox"], "ip", "1.2.3.4", "k", FakeClient())
+        enrich._call(enrich.BY_ID["threatfox"], "domain", "c2.example.com", "k", FakeClient())
         self.assertIs(sent.get("exact_match"), True, "ThreatFox search_ioc defaults to wildcard search")
 
     def test_otx_whitelisted_is_not_scored(self):
