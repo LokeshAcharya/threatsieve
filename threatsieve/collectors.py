@@ -15,6 +15,7 @@ import logging
 import re
 import zipfile
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -250,10 +251,20 @@ def _iptoasn(con, body: bytes) -> tuple[int, str | None]:
 
 
 # ---------- keyed feeds ----------
-def _lines_feed(con, body: bytes, feed_id: str, category: str, kind: str) -> tuple[int, str | None]:
+# URLhaus urls_online.txt on 2026-12-27: 360,200 URLs, 349,000 of them (97 %) on raw.githubusercontent.com
+# and github.com. Keeping all would more than double the database for one shared platform; the rest of a
+# host's URLs are still checked by the URLhaus lookup when an indicator is opened.
+URLS_PER_HOST = 1000
+
+
+def _lines_feed(
+    con, body: bytes, feed_id: str, category: str, kind: str, per_host: int | None = None
+) -> tuple[int, str | None]:
     """Plain one-value-per-line lists (URLhaus urls_online.txt, MalwareBazaar sha256_recent.txt,
-    AbuseIPDB blacklist in text/plain)."""
+    AbuseIPDB blacklist in text/plain). per_host: keep at most this many URLs per host."""
     t, ids = db.now(), []
+    hosts: dict[str, int] = {}
+    skipped = 0
     with con:
         for line in body.decode("utf-8", "replace").splitlines():
             v = line.strip()
@@ -264,10 +275,23 @@ def _lines_feed(con, body: bytes, feed_id: str, category: str, kind: str) -> tup
                 continue
             if res[0] == "ip" and not store.ioc.is_public_ip(res[1]):
                 continue
+            if per_host and res[0] == "url":
+                host = (urlsplit(res[1]).hostname or "").lower()
+                hosts[host] = hosts.get(host, 0) + 1
+                if hosts[host] > per_host:
+                    skipped += 1
+                    continue
             iid = store.upsert_indicator(con, res[0], res[1], t)
             store.upsert_sighting(con, iid, feed_id, category, t, {})
             ids.append(iid)
         store.rescore(con, ids)
+        if per_host:
+            full = sorted((h for h, n in hosts.items() if n > per_host), key=lambda h: -hosts[h])
+            db.set_meta(
+                con,
+                f"note:{feed_id}",
+                f"Kept {per_host:,} URLs per host; left out {skipped:,} more on {', '.join(full)}." if skipped else "",
+            )
     if not ids and body.strip():
         raise ValueError("no indicators recognised in the response (format changed?)")
     return len(ids), None
@@ -539,7 +563,7 @@ PARSERS = {
     "tranco": lambda con, b: _toplist(con, b, "tranco"),
     "umbrella": lambda con, b: _toplist(con, b, "umbrella"),
     "iptoasn": _iptoasn,
-    "abusech-urlhaus": lambda con, b: _lines_feed(con, b, "abusech-urlhaus", "malware", "url"),
+    "abusech-urlhaus": lambda con, b: _lines_feed(con, b, "abusech-urlhaus", "malware", "url", URLS_PER_HOST),
     "abusech-malwarebazaar": lambda con, b: _lines_feed(con, b, "abusech-malwarebazaar", "malware", "sha256"),
     "abuseipdb-blacklist": lambda con, b: _lines_feed(con, b, "abuseipdb-blacklist", "attack", "ip"),
     "abusech-threatfox": _threatfox,

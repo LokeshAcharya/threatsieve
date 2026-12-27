@@ -16,7 +16,7 @@ if "THREATSIEVE_VAR" not in os.environ:
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import config, db, enrich
+from threatsieve import collectors, config, db, enrich, health
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -153,6 +153,126 @@ class MalwareBazaarTests(unittest.TestCase):
         self.assertEqual(fields["Type"], x["file_type"])
         self.assertEqual(fields["Delivery"], x["delivery_method"])
         self.assertEqual(fields["First seen"], x["first_seen"])
+
+
+def h(n):
+    return __import__("hashlib").sha256(f"fixture-{n}".encode()).hexdigest()
+
+
+def tf_record(ioc, ioc_type, threat_type, tags):
+    """A record with exactly the fields of ThreatFox's recent.json export (2026-12-27)."""
+    return {
+        "anonymous": 0,
+        "confidence_level": 100,
+        "first_seen_utc": "2026-12-27 11:10:34",
+        "ioc_type": ioc_type,
+        "ioc_value": ioc,
+        "is_compromised": True,
+        "last_seen_utc": None,
+        "malware": "win.example",
+        "malware_alias": None,
+        "malware_printable": "ExampleStealer",
+        "reference": None,
+        "reporter": "example-reporter",
+        "tags": tags,
+        "threat_type": threat_type,
+    }
+
+
+# The header of MalwareBazaar's sha256_recent.txt, as served on 2026-12-27
+MB_HEADER = b"""################################################################
+# MalwareBazaar recent malware samples (SHA256 hashes)         #
+# Last updated: 2026-12-27 11:13:48 UTC                        #
+#                                                              #
+# Terms Of Use: https://bazaar.abuse.ch/faq/#tos               #
+# For questions please contact bazaar [at] abuse.ch            #
+################################################################
+#
+# sha256_hash
+"""
+
+
+class BulkFeedTests(unittest.TestCase):
+    def tearDown(self):
+        """Leave the shared test database as it was: other modules page through its indicators."""
+        with db.session() as con, con:
+            ids = [r[0] for r in con.execute("SELECT indicator_id FROM sighting WHERE feed LIKE 'abusech-%'")]
+            con.execute("DELETE FROM sighting WHERE feed LIKE 'abusech-%'")
+            con.execute("DELETE FROM feed_state WHERE feed LIKE 'abusech-%'")
+            con.execute("DELETE FROM meta WHERE key LIKE 'note:%'")
+            con.executemany(
+                "DELETE FROM indicator WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sighting WHERE indicator_id = ?)",
+                [(i, i) for i in ids],
+            )
+
+    def sightings(self, feed):
+        with db.session() as con:
+            return {
+                (r["type"], r["value"]): (r["category"], json.loads(r["detail"] or "{}"))
+                for r in con.execute(
+                    "SELECT i.type, i.value, s.category, s.detail FROM sighting s"
+                    " JOIN indicator i ON i.id = s.indicator_id WHERE s.feed = ?",
+                    (feed,),
+                )
+            }
+
+    def test_threatfox_recent_json(self):
+        body = {
+            "9001": [tf_record("c2.example.net", "domain", "botnet_cc", "vidar")],
+            "9002": [tf_record("https://c2.example.com/p.exe", "url", "payload_delivery", "exe,rat")],
+            "9003": [tf_record(h("tf-bulk"), "sha256_hash", "payload", None)],
+            "9004": [tf_record("192.0.2.10:443", "ip:port", "botnet_cc", None)],  # not a public IP: skipped
+        }
+        with db.session() as con:
+            n, _ = collectors._threatfox(con, json.dumps(body).encode())
+        self.assertEqual(n, 3)
+        got = self.sightings("abusech-threatfox")
+        cat, detail = got[("domain", "c2.example.net")]
+        self.assertEqual((cat, detail["tags"], detail["source_time"]), ("c2", "vidar", "2026-12-27 11:10:34"))
+        self.assertEqual(got[("url", "https://c2.example.com/p.exe")][0], "malware")
+        self.assertEqual(got[("sha256", h("tf-bulk"))][0], "malware")
+
+    def test_malwarebazaar_recent_list(self):
+        with db.session() as con:
+            n, _ = collectors._lines_feed(
+                con, MB_HEADER + f"{h('mb1')}\n{h('mb2')}\n".encode(), "abusech-malwarebazaar", "malware", "sha256"
+            )
+        self.assertEqual(n, 2)
+
+    def test_urlhaus_keeps_a_limited_number_per_host(self):
+        shared = [f"https://cdn.example.com/u{i}/payload.sh" for i in range(5)]
+        other = ["http://198.51.100.20/x86", "http://files.example.net/a.exe"]
+        with db.session() as con:
+            n, _ = collectors._lines_feed(
+                con, "\n".join(shared + other).encode(), "abusech-urlhaus", "malware", "url", per_host=3
+            )
+            note = db.get_meta(con, "note:abusech-urlhaus")
+            collectors._record(con, "abusech-urlhaus", ok=True, count=n)
+        self.assertEqual(n, 5)  # 3 of the shared host + both others
+        got = self.sightings("abusech-urlhaus")
+        self.assertTrue(all(("url", u) in got for u in other))
+        self.assertEqual(sum(("url", u) in got for u in shared), 3)
+        self.assertEqual(note, "Kept 3 URLs per host; left out 2 more on cdn.example.com.")
+
+        with (
+            mock.patch.object(health, "bot_status", lambda *a, **k: {}),
+            mock.patch.object(config, "api_key", lambda n: "k"),
+        ):
+            row = next(r for r in health.feeds_overview() if r["feed"].id == "abusech-urlhaus")
+        self.assertIn("left out 2 more on cdn.example.com", row["message"])
+
+    def test_no_note_when_nothing_is_left_out(self):
+        with db.session() as con:
+            collectors._lines_feed(
+                con, b"http://files.example.org/b.exe\n", "abusech-urlhaus", "malware", "url", per_host=3
+            )
+            self.assertEqual(db.get_meta(con, "note:abusech-urlhaus"), "")
+
+    def test_the_urlhaus_feed_uses_the_limit(self):
+        body = "\n".join(f"https://cdn.example.org/{i}" for i in range(collectors.URLS_PER_HOST + 5)).encode()
+        with db.session() as con:
+            n, _ = collectors.PARSERS["abusech-urlhaus"](con, body)
+        self.assertEqual(n, collectors.URLS_PER_HOST)
 
 
 @mock.patch.object(enrich, "key_for", lambda p: "k")

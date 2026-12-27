@@ -84,6 +84,7 @@ def feeds_overview() -> list[dict]:
             )
         }
         first = {r[0]: r[1] for r in con.execute("SELECT feed, min(first_seen) FROM sighting GROUP BY feed")}
+        notes = {r[0][5:]: r[1] for r in con.execute("SELECT key, value FROM meta WHERE key LIKE 'note:%'") if r[1]}
     out = []
     for f in FEEDS:
         s = state.get(f.id, {})
@@ -128,8 +129,8 @@ def feeds_overview() -> list[dict]:
             row.update(status="unchanged", message=f"Content unchanged for {(t - s['last_change']) // 86400} days")
         elif f.kind == "intelmq" and first.get(f.id) and t - first[f.id] > 7 * 86400 and not row["new7"]:
             row.update(status="unchanged", message="No new entries in 7 days")
-        if f.note and row["status"] == "ok":
-            row["message"] = f.note
+        if row["status"] == "ok":
+            row["message"] = " ".join(x for x in (f.note, notes.get(f.id)) if x)
         out.append(row)
     return out
 
