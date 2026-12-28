@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-from . import config, db, store
+from . import config, db, ioc, store
 
 log = logging.getLogger("threatsieve.enrich")
 UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
@@ -358,6 +358,11 @@ def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
     """Return {'state': ok|notfound|error|nokey|quota, 'data':…, 'fetched_at':…} using the cache when fresh."""
     if config.DEMO:
         return {"state": "error", "data": {"_error": config.DEMO_OFF}, "fetched_at": None}
+    if type_ == "ip" and not ioc.is_public_ip(value):
+        # Private, loopback and documentation addresses stay on this machine: asking outside services
+        # would leak internal addressing and their answers are meaningless (AbuseIPDB keeps hundreds of
+        # reports against 10.0.0.1 from misconfigured reporters).
+        return {"state": "local", "data": {}, "fetched_at": None}
     con = db.connect()
     try:
         c = cached(con, p, type_, value)
@@ -521,6 +526,9 @@ def card(p: Provider, type_: str, value: str, res: dict) -> dict:
         a = d.get("data") or {}
         s = a.get("abuseConfidenceScore", 0)
         out["verdict"] = ("bad" if s >= 75 else "warn" if s >= 25 else "ok", f"{s}% confidence")
+        if a.get("isWhitelisted"):
+            # AbuseIPDB keeps reports against well-known services (8.8.8.8 has hundreds) but pins them to 0.
+            f.append(("Allowlisted", "yes, by AbuseIPDB (reports against it are not counted)"))
         f += [
             ("Reports", f"{a.get('totalReports', 0)} from {a.get('numDistinctUsers', 0)} users"),
             ("Last reported", (a.get("lastReportedAt") or "never")[:10]),
@@ -530,6 +538,8 @@ def card(p: Provider, type_: str, value: str, res: dict) -> dict:
             ("Country", a.get("countryCode")),
             ("Tor", "yes" if a.get("isTor") else "no"),
         ]
+        if a.get("hostnames"):
+            L.append(("Hostnames", a["hostnames"][:10]))
     elif p.id == "greynoise":
         cls = d.get("classification") or ("not observed" if not d.get("noise") else "unknown")
         out["verdict"] = ({"malicious": "bad", "benign": "ok"}.get(cls, "neutral"), cls)

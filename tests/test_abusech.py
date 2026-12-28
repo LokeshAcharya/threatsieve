@@ -285,7 +285,7 @@ class LookupStateTests(unittest.TestCase):
 
     def test_not_found(self):
         self.assertEqual(self.run_lookup(TF, "domain", "nf1.example.com", 200, FX["tf_no_result"]), "notfound")
-        self.assertEqual(self.run_lookup(UH, "ip", "192.0.2.99", 200, FX["uh_no_results"]), "notfound")
+        self.assertEqual(self.run_lookup(UH, "domain", "nf3.example.com", 200, FX["uh_no_results"]), "notfound")
         self.assertEqual(self.run_lookup(MB, "sha256", "1" * 64, 200, FX["mb_not_found"]), "notfound")
 
     def test_rejected_key(self):

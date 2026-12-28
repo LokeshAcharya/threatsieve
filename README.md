@@ -23,7 +23,7 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries and ATT&CK n
 |---|---|
 | **Collect** | 33 free sources: 16 through [IntelMQ](https://github.com/certtools/intelmq) bots, plus built-in collectors for IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, the CIRCL OSINT MISP feed and 8 security-research blogs. Five more feeds (abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
 | **Score** | Each source has a weight and a freshness half-life. Sources combine with noisy-OR, so a second listing adds less than the first. Top-100k sites (Tranco, Umbrella) and your own allowlist are capped. The indicator page shows each source's contribution. |
-| **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 11 lookup services, quota-aware and cached. |
+| **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 11 lookup services, quota-aware and cached. Private and reserved IPs are never sent to them. |
 | **Cases** | Group the indicators of one investigation, paste whole reports to extract IOCs (defanged ones too), keep a timeline of notes, and close a case with a resolution. Export as CSV, STIX 2.1 or a MISP event. |
 | **Threat reports** | New articles from Check Point, Microsoft, Securelist, Proofpoint, The DFIR Report, Unit 42, ESET and SANS ISC. It extracts IOCs and MITRE ATT&CK techniques, skips reference links and known benign hashes ([MISP warninglists](https://github.com/MISP/misp-warninglists)), and lists CVEs separately. |
 | **Watch** | A watchlist for your own IPs and domains, plus an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
@@ -57,7 +57,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 83 offline tests (`./threatsieve.sh test`), including SQL-injection and XML-attack tests, plus `ruff` lint and format checks, run by GitHub Actions on every push.
+- **Tests:** 96 offline tests (`./threatsieve.sh test`), including SQL-injection and XML-attack tests, plus `ruff` lint and format checks, run by GitHub Actions on every push.
 
 ## Commands
 
