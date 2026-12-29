@@ -31,6 +31,8 @@ URL="http://127.0.0.1:$PORT"
 APP_PID_FILE="$VAR/threatsieve.pid"
 SUP_PID_FILE="$VAR/threatsieve-supervisor.pid"
 VALKEY_VERSION="9.2.2"            # latest stable on 2026-12-21 (same as Arch's package)
+# SHA-256 of the source archive, from https://github.com/valkey-io/valkey-hashes; change both together.
+VALKEY_SHA256="3f9c5968701a17f16497f77396e2d1ea658c65533a455a0584d7d93fb6c072c8"
 PY_VERSION="3.13"                 # IntelMQ 3.5.0 supports up to Python 3.13
 
 export INTELMQ_ROOT_DIR="$VAR/intelmq/"
@@ -87,6 +89,8 @@ install_valkey() {
   mkdir -p "$LOCAL/src"
   local tgz="$LOCAL/src/valkey-$VALKEY_VERSION.tar.gz"
   [[ -f $tgz ]] || curl -fsSL --retry 3 -o "$tgz" "https://github.com/valkey-io/valkey/archive/refs/tags/$VALKEY_VERSION.tar.gz"
+  # Also checks an archive left by an earlier run; a bad one is removed so the next run downloads it again.
+  echo "$VALKEY_SHA256  $tgz" | sha256sum -c --quiet - || { rm -f "$tgz"; die "Valkey archive: checksum mismatch, nothing was built. Run the installer again."; }
   rm -rf "$LOCAL/src/valkey-$VALKEY_VERSION"; tar -xzf "$tgz" -C "$LOCAL/src"
   say "Building Valkey $VALKEY_VERSION (log: $LOCAL/src/valkey-build.log)"
   ( cd "$LOCAL/src/valkey-$VALKEY_VERSION" && make -j"$(nproc)" BUILD_TLS=no >"$LOCAL/src/valkey-build.log" 2>&1 \
