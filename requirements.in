@@ -1,6 +1,6 @@
 intelmq==3.5.0
 setuptools<82
-redis<8
+redis<9
 fastapi
 uvicorn
 jinja2
