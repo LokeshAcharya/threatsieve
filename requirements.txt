@@ -20,7 +20,7 @@ click==8.5.1
     # via uvicorn
 dnspython==2.9.2
     # via intelmq
-fastapi==0.168.3
+fastapi==0.168.4
     # via -r requirements.in
 h11==0.16.0
     # via
@@ -63,15 +63,10 @@ requests==2.34.2
     # via intelmq
 ruamel-yaml==0.19.1
     # via intelmq
-setuptools==81.0.0
-    # via
-    #   -r requirements.in
-    #   python-termstyle
 starlette==1.11.2
     # via fastapi
 typing-extensions==4.16.0
     # via
-    #   anyio
     #   fastapi
     #   opentelemetry-api
     #   pydantic
