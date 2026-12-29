@@ -10,7 +10,7 @@
 <form class="filters" method="get">
   <input type="hidden" name="show" value="{{ show }}">
   <input type="text" name="q" value="{{ q }}" placeholder="Words in the title" aria-label="Search reports" style="min-width:240px">
-  <select name="source" aria-label="Source" onchange="this.form.submit()"><option value="">All sources</option>
+  <select name="source" aria-label="Source" data-autosubmit><option value="">All sources</option>
     {% for s in sources %}<option value="{{ s[0] }}" {{ 'selected' if source == s[0] }}>{{ s[1] }}</option>{% endfor %}</select>
   <button class="btn">Search</button>{% if q or source %}<a class="btn ghost" href="/reports?show={{ show }}">Clear</a>{% endif %}
   <span class="spacer"></span>

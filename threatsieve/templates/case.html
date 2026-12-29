@@ -29,7 +29,7 @@
             <span class="spacer"></span><button class="btn sm primary">Save</button></div>
         </form>
         <hr>
-        <form method="post" action="/cases/{{ c.id }}/delete" onsubmit="return confirm('Delete this case and its notes? Indicators stay in the database.')">
+        <form method="post" action="/cases/{{ c.id }}/delete" data-confirm="Delete this case and its notes? Indicators stay in the database.">
           <button class="btn sm danger" style="width:100%">Delete case</button></form>
       </div>
     </details>

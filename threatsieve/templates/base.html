@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Local threat intelligence{% endblock %} · Threatsieve</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-<script>try{var t=localStorage.getItem('threatsieve-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="/static/theme.js?v={{ version }}-1"></script>
 <link rel="preload" href="/static/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css?v={{ version }}-8">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
 <script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js?v={{ version }}-1" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -37,7 +39,7 @@
   </aside>
   <div class="main">
     <header class="top">
-      <button class="btn sm menu-btn" aria-label="Menu" onclick="document.body.classList.toggle('menu-open')">{{ icon('menu') }}</button>
+      <button class="btn sm menu-btn" aria-label="Menu" id="menu">{{ icon('menu') }}</button>
       <form class="search" action="/search" method="get" role="search">
         {{ icon('search') }}
         <input id="q" name="q" type="text" autocomplete="off" spellcheck="false" value="{{ q if q is defined and mode is defined and mode == 'text' else '' }}"
@@ -46,7 +48,7 @@
       </form>
       <span class="spacer"></span>
       {% if demo %}<span class="pill demo-pill" title="Made-up data on documentation-only addresses. Feeds, lookups and the certificate watch are off.">Demo data</span>{% endif %}
-      <button class="btn sm ghost theme-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick="document.getElementById('keys').showModal()">?</button>
+      <button class="btn sm ghost theme-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" id="keys-open">?</button>
       <button class="btn sm ghost theme-btn" id="theme" type="button" aria-label="Theme" title="Theme: follow system">{{ icon('theme') }}</button>
     </header>
     <main class="content">
@@ -69,56 +71,5 @@
     <dt><kbd>Esc</kbd></dt><dd>Close menus and dialogs</dd>
   </dl>
 </dialog>
-<script>
-{
-  const go = {o: '/', i: '/indicators', c: '/cases', w: '/watchlist', r: '/reports', f: '/feeds', s: '/settings', k: '/kev', b: '/exports'};
-  let gAt = 0;
-  document.addEventListener('keydown', e => {
-    const t = e.target.tagName;
-    const typing = t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || e.target.isContentEditable;
-    if (e.key === 'Escape') { document.body.classList.remove('menu-open'); document.querySelectorAll('details.menu[open]').forEach(d => d.open = false); }
-    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === '/') { e.preventDefault(); document.getElementById('q').focus(); }
-    else if (e.key === '?') { document.getElementById('keys').showModal(); }
-    else if (e.key === 'g') { gAt = Date.now(); }
-    else if (gAt && Date.now() - gAt < 1200 && go[e.key]) { location.href = go[e.key]; gAt = 0; }
-  });
-  // close an open dropdown when clicking elsewhere
-  document.addEventListener('click', e => {
-    document.querySelectorAll('details.menu[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
-  });
-  // investigation trail: the last indicators you opened (kept in this browser only)
-  try {
-    const KEY = 'threatsieve-recent', m = location.pathname.match(/^\/i\/([a-z0-9]+)\/(.+)$/);
-    let r = JSON.parse(localStorage.getItem(KEY) || '[]');
-    if (m) {
-      const item = {p: location.pathname, v: decodeURIComponent(m[2])};
-      r = [item, ...r.filter(x => x.p !== item.p)].slice(0, 6);
-      localStorage.setItem(KEY, JSON.stringify(r));
-    }
-    const box = document.getElementById('recent'), shown = r.filter(x => x.p !== location.pathname).slice(0, 5);
-    if (shown.length) {
-      document.getElementById('recent-h').hidden = false;
-      for (const x of shown) { const a = document.createElement('a'); a.href = x.p; a.textContent = x.v; a.title = x.v; box.appendChild(a); }
-    }
-  } catch (e) {}
-  const order = ['', 'light', 'dark'], names = {'': 'follow system', light: 'light', dark: 'dark'};
-  const tb = document.getElementById('theme');
-  const show = () => { const t = document.documentElement.dataset.theme || ''; tb.title = 'Theme: ' + names[t]; };
-  tb.addEventListener('click', () => {
-    const cur = document.documentElement.dataset.theme || '';
-    const next = order[(order.indexOf(cur) + 1) % 3];
-    if (next) { document.documentElement.dataset.theme = next; localStorage.setItem('threatsieve-theme', next); }
-    else { delete document.documentElement.dataset.theme; localStorage.removeItem('threatsieve-theme'); }
-    show();
-  });
-  show();
-  document.addEventListener('click', e => {
-    const b = e.target.closest('[data-copy]');
-    if (!b) return;
-    navigator.clipboard.writeText(b.dataset.copy).then(() => { const o = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = o, 1200); });
-  });
-}
-</script>
 </body>
 </html>

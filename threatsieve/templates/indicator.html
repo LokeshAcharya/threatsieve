@@ -20,7 +20,7 @@
         <button class="btn sm">{{ icon('eye') }}Watch</button></form>
       {% endif %}
       {% if type_ in ('domain','ip','url') and not user_allow %}
-      <form class="inline" method="post" action="/allowlist/add" onsubmit="return confirm('Never flag {{ dom or value }} again?')">
+      <form class="inline" method="post" action="/allowlist/add" data-confirm="Never flag {{ dom or value }} again?">
         <input type="hidden" name="value" value="{{ dom or value }}"><input type="hidden" name="back" value="{{ ind_url(type_, value) }}">
         <button class="btn sm">Allowlist{{ ' ' ~ dom if dom and dom != value else '' }}</button></form>
       {% endif %}
@@ -142,7 +142,7 @@
       {% for n in notes %}
       <div class="note">
         <div class="row" style="gap:6px"><span class="small faint mono">{{ utc(n.ts)[:16] }}</span><span class="spacer"></span>
-          <form class="inline" method="post" action="/notes/{{ n.id }}/delete" onsubmit="return confirm('Delete this note?')"><input type="hidden" name="back" value="{{ ind_url(type_, value) }}"><button class="btn sm ghost" aria-label="Delete note" title="Delete">×</button></form></div>
+          <form class="inline" method="post" action="/notes/{{ n.id }}/delete" data-confirm="Delete this note?"><input type="hidden" name="back" value="{{ ind_url(type_, value) }}"><button class="btn sm ghost" aria-label="Delete note" title="Delete">×</button></form></div>
         <div class="note-text">{{ n.text }}</div>
       </div>
       {% endfor %}
@@ -241,16 +241,4 @@
   {% endfor %}
   </div>
 </section>
-<script>
-{
-  document.body.addEventListener('scoreChanged', () => { setTimeout(() => location.reload(), 400); });
-  const tabs = document.querySelectorAll('#relations [data-view]');
-  const show = v => {
-    tabs.forEach(t => { const on = t.dataset.view === v; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
-    document.querySelectorAll('#relations [data-pane]').forEach(p => p.hidden = p.dataset.pane !== v);
-  };
-  tabs.forEach(t => t.addEventListener('click', e => { e.preventDefault(); show(t.dataset.view); localStorage.setItem('threatsieve-rel', t.dataset.view); }));
-  if (tabs.length) show(location.hash === '#graph' ? 'graph' : (localStorage.getItem('threatsieve-rel') || 'list'));
-}
-</script>
 {% endblock %}
