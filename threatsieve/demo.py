@@ -174,7 +174,7 @@ def _indicators(s: _Seeder) -> None:
         s.sight("url", f"https://{d}/signin/index.php", "openphish", 6 - i, 0.2)
     s.sight("url", "https://login-northwind.example.com/signin/verify.php", "openphish", 3, 0.3)
     s.sight("ip", "198.51.100.23", "feodo", 9, 0.2, malware="DemoLoader")
-    s.sight("ip", "198.51.100.23", "ipsum", 8, 0.4, lists=4)
+    s.sight("ip", "198.51.100.23", "ipsum", 8, 0.4, lists=6)
     s.sight("ip", "198.51.100.24", "feodo", 5, 0.5, malware="DemoLoader")
     s.sight("ip", "198.51.100.24", "binarydefense", 5, 0.5)
     s.sight("ip", "198.51.100.77", "feodo", 20, 11, malware="SampleRAT")  # an older C2 that went quiet

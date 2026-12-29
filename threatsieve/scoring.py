@@ -1,7 +1,10 @@
-"""Scoring: combine sightings from independent feeds, fade with time, respect allowlists.
+"""Scoring: combine sightings from independent operators, fade with time, respect allowlists.
 
-score = 100 × (1 − Π(1 − wᵢ·fᵢ/100))      ("noisy-OR": more independent sources → higher)
-  wᵢ = feed weight (0–100); IPsum weight grows with its list count
+score = max(100 × (1 − Π(1 − wᵢ·fᵢ/100)), IPsum)   ("noisy-OR": more independent operators → higher)
+  i  = operator (abuse.ch, Dataplane.org, …): its feeds and lookups give one vote, the strongest
+  wᵢ = feed weight (0–100)
+  IPsum = a list of lists, mostly ones collected here too: a floor (grows with its list count), never added.
+          Ignored for Tor exits, which reach its source lists for being Tor.
   fᵢ = 0.5 ^ (days since the feed last listed it, after a grace period / half-life of the type)
 """
 
@@ -9,7 +12,7 @@ from __future__ import annotations
 
 import json
 
-from .feeds import FEEDS_BY_ID
+from .feeds import AGGREGATE_FEEDS, FEEDS_BY_ID, operator_of
 
 DAY = 86400
 HALF_LIFE_DAYS = {"ip": 10, "cidr": 45, "domain": 30, "url": 14, "asn": 90, "email": 60}
@@ -69,7 +72,9 @@ def score(
 ) -> tuple[int, str, list[str]]:
     """sightings: dicts with feed, category, last_seen, detail.  inherited: sightings of a
     containing network/ASN (count at 60 %).  Returns (score, verdict, tags)."""
-    parts, tags, strong = [], set(), 0
+    votes: dict[str, float] = {}  # operator -> its strongest sighting
+    tags, strong, floor = set(), set(), 0.0
+    tor = any(s["category"] == "tor" and freshness(type_, s["feed"], s["last_seen"], now) >= 0.5 for s in sightings)
     for s in sightings:
         if retired(s["feed"]):
             continue
@@ -80,18 +85,24 @@ def score(
         if s["category"] in CONTEXT_CATEGORIES:
             continue
         w = feed_weight(s["feed"], detail)
+        value = w * freshness(type_, s["feed"], s["last_seen"], now)
+        if s["feed"] in AGGREGATE_FEEDS:
+            floor = max(floor, 0.0 if tor else value)
+            continue
+        op = operator_of(s["feed"])
         if w >= STRONG_WEIGHT:
-            strong += 1
-        parts.append(w * freshness(type_, s["feed"], s["last_seen"], now))
+            strong.add(op)
+        votes[op] = max(votes.get(op, 0.0), value)
     for s in inherited or []:
         if retired(s["feed"]):
             continue
         detail = s["detail"] if isinstance(s["detail"], dict) else json.loads(s["detail"] or "{}")
         w = feed_weight(s["feed"], detail) * 0.6
-        parts.append(w * freshness("cidr", s["feed"], s["last_seen"], now))
+        op = operator_of(s["feed"])
+        votes[op] = max(votes.get(op, 0.0), w * freshness("cidr", s["feed"], s["last_seen"], now))
         tags.add("in-" + s["category"])
-    value = combine(parts)
-    if allowlisted and strong < 2:
+    value = max(combine(list(votes.values())), round(floor))
+    if allowlisted and len(strong) < 2:
         value = min(value, 15)
         tags.add("allowlisted")
     if benign_scanner:

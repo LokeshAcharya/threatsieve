@@ -479,6 +479,27 @@ FEEDS_BY_ID = {f.id: f for f in FEEDS}
 # Sources that deliver an item once instead of listing it on every fetch. "Not seen lately" says nothing
 # about them, so retention counts from the day an item was received (see maintenance.py).
 ARCHIVE_FEEDS = frozenset({"circl-osint", "blog-reports", "otx-pulses", "ct-watch"})
+# Lists built from other lists. They can raise a score to their own weight but are never added to it.
+AGGREGATE_FEEDS = {"ipsum"}
+# Lookups at an organisation that also runs a feed above: same data, so the same single vote.
+LOOKUP_PROVIDER = {
+    "threatfox": "abuse.ch",
+    "urlhaus": "abuse.ch",
+    "malwarebazaar": "abuse.ch",
+    "abuseipdb": "AbuseIPDB",
+    "otx": "AlienVault / LevelBlue",
+}
+
+
+def operator_of(feed_id: str) -> str:
+    """Who stands behind a sighting. Everything from one operator counts as one vote."""
+    if feed_id.startswith("enrich:"):
+        pid = feed_id.removeprefix("enrich:")
+        return LOOKUP_PROVIDER.get(pid, pid)
+    f = FEEDS_BY_ID.get(feed_id)
+    return f.provider if f else feed_id
+
+
 # IntelMQ events carry feed.name; we set it to the feed id so events map straight back here.
 
 CATEGORY_LABELS = {
