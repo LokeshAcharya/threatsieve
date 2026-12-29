@@ -223,7 +223,7 @@
   <div class="lookups">
   {% for pr in providers %}
     <div class="lk" id="card-{{ pr.p.id }}"
-      {% if pr.auto %}hx-get="/enrich/{{ pr.p.id }}/{{ type_ }}/{{ value|urlencode }}" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
+      {% if pr.auto %}hx-post="/enrich/{{ pr.p.id }}/{{ type_ }}/{{ value|urlencode }}" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
       <div class="name">{{ pr.p.label }}</div>
       <div class="st">{% if pr.auto %}<span class="small faint">loading…</span>{% elif not pr.has_key %}<span class="pill c-neutral">needs key</span>{% else %}<span class="pill c-neutral">not run</span>{% endif %}</div>
       <div class="sum">
@@ -234,7 +234,7 @@
       <div class="acts">
       {% if pr.auto %}
       {% elif not pr.has_key %}<a class="btn sm" href="/settings#keys">Add key</a>
-      {% else %}<button class="btn sm primary" hx-post="/enrich/{{ pr.p.id }}/{{ type_ }}/{{ value|urlencode }}" hx-target="#card-{{ pr.p.id }}" hx-swap="outerHTML">
+      {% else %}<button class="btn sm primary" hx-post="/enrich/{{ pr.p.id }}/{{ type_ }}/{{ value|urlencode }}?refresh=1" hx-target="#card-{{ pr.p.id }}" hx-swap="outerHTML">
           <span class="when-idle">Look up</span><span class="when-busy">Looking up…</span></button>{% endif %}
       </div>
     </div>

@@ -316,6 +316,8 @@ def indicator(request: Request, type_: str, value: str):
         return RedirectResponse(ind_url(*res), status_code=303)
     t = db.now()
     settings = config.load_settings()
+    # Another website may link here, but its link must not start lookups: the user clicks "Look up" instead.
+    auto_lookups = settings.get("auto_enrich", True) and not webguard.from_other_site(request.headers)
     with db.session() as con:
         row = con.execute("SELECT * FROM indicator WHERE type=? AND value=?", (type_, value)).fetchone()
         ind = dict(row) if row else None
@@ -389,7 +391,7 @@ def indicator(request: Request, type_: str, value: str):
         for p in enrich.applicable(type_):
             c = enrich.cached(con, p, type_, value)
             has_key = bool(enrich.key_for(p)) or p.key != "required"
-            auto = (p.id in enrich.AUTO and has_key and settings.get("auto_enrich", True)) or bool(c and c["fresh"])
+            auto = (p.id in enrich.AUTO and has_key and auto_lookups) or bool(c and c["fresh"])
             providers.append({"p": p, "auto": auto, "has_key": has_key, "left": enrich.quota_left(con, p), "cached": c})
     host_ip = type_ in ("domain", "url")
     return page(
@@ -590,19 +592,19 @@ def _related(con, type_, value, ind, asn_info) -> list[tuple[str, list[dict]]]:
 
 
 # ---------- enrichment cards (htmx partials) ----------
-@app.api_route("/enrich/{pid}/{type_}/{value:path}", methods=["GET", "POST"], response_class=HTMLResponse)
-def enrich_card(request: Request, pid: str, type_: str, value: str):
+# POST only: a lookup spends quota and sends the value to a provider, which a link or image must never do.
+@app.post("/enrich/{pid}/{type_}/{value:path}", response_class=HTMLResponse)
+def enrich_card(request: Request, pid: str, type_: str, value: str, refresh: bool = False):
     p = enrich.BY_ID.get(pid)
     if not p or type_ not in p.types:
         return HTMLResponse("", status_code=404)
-    force = request.method == "POST"
-    res = enrich.lookup(p, type_, value, force=force)
+    res = enrich.lookup(p, type_, value, force=refresh)
     with db.session() as con:
         left = enrich.quota_left(con, p)
     resp = tpl.TemplateResponse(
         request, "_card.html", {"c": enrich.card(p, type_, value, res), "type_": type_, "value": value, "left": left}
     )
-    if res["state"] == "ok" and force:
+    if res["state"] == "ok" and refresh:
         resp.headers["HX-Trigger"] = "scoreChanged"
     return resp
 
