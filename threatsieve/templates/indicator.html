@@ -77,10 +77,10 @@
 
 <div class="grid g3" style="margin-top:18px">
   <section class="panel flush span2" id="why">
-    <div class="panel-head"><h2>Why this verdict</h2><span class="small faint">weight × freshness = points, combined so that each extra source adds less</span></div>
+    <div class="panel-head"><h2>Why this verdict</h2><span class="small faint">weight × freshness = points; each further operator adds less</span></div>
     {% if sightings %}
     <div style="overflow-x:auto"><table class="why">
-      <thead><tr><th>Source</th><th>Says</th><th>Listed</th><th class="right">Weight</th><th class="right">Fresh</th><th class="right">Adds</th></tr></thead>
+      <thead><tr><th>Source</th><th>Says</th><th>Listed</th><th class="right">Weight</th><th class="right">Fresh</th><th class="right">Points</th></tr></thead>
       <tbody>
       {% for s in sightings %}<tr>
         <td><b>{{ feed_label(s.feed) }}</b>{% if s.homepage %} <a href="{{ s.homepage }}" target="_blank" rel="noopener" title="Feed homepage">↗</a>{% endif %}
@@ -93,7 +93,9 @@
           <div class="small faint">since {{ utc(s.first_seen)[:10] }}</div></td>
         <td class="right">{{ s.weight if s.counts else '—' }}</td>
         <td class="right">{{ (s.fresh * 100)|round|int }}%</td>
-        <td class="right">{% if s.counts %}<div class="contrib"><i style="width:{{ [s.contrib * 0.6, 2]|max }}px"></i><b class="mono">{{ s.contrib }}</b></div>{% else %}<span class="faint small">context</span>{% endif %}</td></tr>{% endfor %}
+        <td class="right">{% if s.counts %}<div class="contrib"><i style="width:{{ [s.contrib * 0.6, 2]|max }}px"></i><b class="mono">{{ s.contrib }}</b></div>{% else %}<span class="faint small">context</span>{% endif %}
+          {% set how = {'same': 'not added: same operator', 'floor': 'a minimum, not added', 'tor': 'not counted for Tor exits', 'retired': 'no longer counted'}.get(s.role) %}
+          {% if how %}<div class="small faint">{{ how }}</div>{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>
     {% else %}<div class="empty"><b>No feed lists this {{ type_labels.get(type_, type_)|lower }} directly.</b>{% if networks or asn_ind %}But it sits inside a listed network, shown on the right.{% endif %}</div>{% endif %}
     <div style="padding:0 16px 14px">

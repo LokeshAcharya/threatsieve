@@ -125,6 +125,36 @@ def score(
     return value, verdict(value, tags, allowlisted, benign_scanner), sorted(tags)
 
 
+def roles(type_: str, sightings: list[dict], now: int) -> list[str]:
+    """How score() used each sighting, for the "Why this verdict" table:
+    vote     the strongest sighting of its operator: added to the other votes
+    same     its operator already votes with a stronger sighting
+    floor    a list of lists: sets a minimum, never added
+    tor      the same, but ignored because this is a Tor exit
+    context  a label only        retired  a feed that is no longer used"""
+    tor = any(s["category"] == "tor" and freshness(type_, s["feed"], s["last_seen"], now) >= 0.5 for s in sightings)
+    out, best = [], {}  # best: operator -> (points, position in out)
+    for s in sightings:
+        if retired(s["feed"]):
+            out.append("retired")
+        elif s["category"] in CONTEXT_CATEGORIES:
+            out.append("context")
+        elif s["feed"] in AGGREGATE_FEEDS:
+            out.append("tor" if tor else "floor")
+        else:
+            detail = s["detail"] if isinstance(s["detail"], dict) else json.loads(s["detail"] or "{}")
+            points = feed_weight(s["feed"], detail) * freshness(type_, s["feed"], s["last_seen"], now)
+            op = operator_of(s["feed"])
+            if op in best and best[op][0] >= points:
+                out.append("same")
+                continue
+            if op in best:
+                out[best[op][1]] = "same"
+            best[op] = (points, len(out))
+            out.append("vote")
+    return out
+
+
 def verdict(value: int, tags: set, allowlisted: bool, benign_scanner: bool) -> str:
     if value >= 70:
         return "malicious"

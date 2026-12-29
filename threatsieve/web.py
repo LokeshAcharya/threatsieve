@@ -342,6 +342,8 @@ def indicator(request: Request, type_: str, value: str):
             s["contrib"] = round(s["weight"] * s["fresh"]) if s["counts"] else 0
             f = FEEDS_BY_ID.get(s["feed"])
             s["homepage"] = f.homepage if f else None
+        for s, role in zip(sightings, scoring.roles(type_, sightings, t)):
+            s["role"] = role
         sightings.sort(key=lambda s: (-s["contrib"], -s["last_seen"]))
         networks, asn_info, asn_ind, inherited = [], None, None, []
         if type_ == "ip":
