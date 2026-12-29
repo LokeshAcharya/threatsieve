@@ -99,6 +99,12 @@ def page(request: Request, name: str, **ctx) -> HTMLResponse:
     return tpl.TemplateResponse(request, name, ctx)
 
 
+@app.exception_handler(OverflowError)
+def number_too_large(request: Request, exc: OverflowError):
+    """SQLite integers have 64 bits; a longer one in the address (page_no, days, a case number) is a bad request."""
+    return PlainTextResponse("number too large", status_code=400)
+
+
 # ---------- health / shutdown ----------
 @app.get("/health")
 def health_check():

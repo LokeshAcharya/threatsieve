@@ -143,5 +143,14 @@ class RedirectTests(unittest.TestCase):
             self.assertEqual(r.headers["location"].removesuffix("#notes"), "/i/ip/192.0.2.45")
 
 
+class NumberTests(unittest.TestCase):
+    def test_huge_numbers_are_a_bad_request(self):
+        client = TestClient(web.app, base_url=OWN, raise_server_exceptions=False)
+        n = "9" * 20
+        for path in (f"/reports?page_no={n}", f"/indicators?page_no={n}", f"/export/txt?days={n}", f"/cases/{n}"):
+            with self.subTest(path):
+                self.assertEqual(client.get(path).status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()
