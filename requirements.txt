@@ -57,8 +57,10 @@ python-multipart==0.0.37
     # via -r requirements.in
 python-termstyle==0.1.10
     # via intelmq
-redis==8.2.1
-    # via intelmq
+redis==7.4.1
+    # via
+    #   -r requirements.in
+    #   intelmq
 requests==2.34.2
     # via intelmq
 ruamel-yaml==0.19.1

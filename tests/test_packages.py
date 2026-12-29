@@ -1,16 +1,20 @@
 """requirements.txt must hold everything IntelMQ needs to start. An update once dropped setuptools from it, and
 nothing else noticed, because the other tests never import IntelMQ's own bots (offline, temp data)."""
 
+import logging
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 if "THREATSIEVE_VAR" not in os.environ:
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
+
+from intelmq.lib.pipeline import Redis
 
 from threatsieve import config, intelmq_conf
 
@@ -33,6 +37,20 @@ class PackageTests(unittest.TestCase):
                 timeout=60,
             )
         self.assertEqual(r.returncode, 0, r.stderr[-600:])
+
+    def test_an_idle_bot_waits_without_a_time_limit(self):
+        """redis 8 gives up on a quiet socket by default, and IntelMQ does not switch that off for a Unix socket:
+        every idle bot then failed about once a minute and paused for 15 seconds."""
+        pipe = Redis(
+            logging.getLogger("test"),
+            pipeline_args={"source_pipeline_host": intelmq_conf.build_runtime()["global"]["source_pipeline_host"]},
+        )
+        pipe.set_queues("any-queue", "source")
+        with mock.patch("redis.Redis.execute_command", return_value={"redis_version": "9.0.0"}):
+            pipe.connect()
+        connection = pipe.pipe.connection_pool.make_connection()
+        self.assertTrue(connection.path.endswith(".sock"))
+        self.assertIsNone(connection.socket_timeout)
 
     def test_every_package_we_ask_for_is_pinned(self):
         wanted = [line.split("<")[0].split("==")[0].strip() for line in _lines("requirements.in")]
