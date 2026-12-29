@@ -1,0 +1,36 @@
+name: dependency audit
+
+on:
+  push:
+    branches: [main]
+    paths: [requirements.txt, .github/workflows/audit.yml]
+  pull_request:
+    paths: [requirements.txt, .github/workflows/audit.yml]
+  schedule:
+    - cron: "41 5 * * 1"  # weekly: advisories appear without a change here
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      # requirements.txt lists every package with its exact version, so nothing is resolved or installed.
+      # Ignored: two setuptools advisories that cannot be fixed yet (IntelMQ 3.5 needs setuptools < 82) and
+      # do not apply here. Remove them when IntelMQ drops pkg_resources.
+      #   PYSEC-2026-3447      wrong files in source packages built on macOS
+      #   GHSA-xmj3-9gf7-h52w  path escape while installing a crafted wheel on Windows
+      - name: Known vulnerabilities in the pinned packages
+        run: >
+          uvx pip-audit@2.10.1 -r requirements.txt --disable-pip --no-deps
+          --ignore-vuln PYSEC-2026-3447
+          --ignore-vuln GHSA-xmj3-9gf7-h52w
