@@ -16,6 +16,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
     __version__,
@@ -33,13 +34,16 @@ from . import (
     reports,
     scoring,
     store,
+    webguard,
 )
 from .feeds import CATEGORY_LABELS, FEEDS, FEEDS_BY_ID
 
 log = logging.getLogger("threatsieve.web")
 
 HERE = Path(__file__).parent
-app = FastAPI(title="threatsieve", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="threatsieve", docs_url=None, redoc_url=None, openapi_url=None, max_body_size=webguard.MAX_BODY)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=webguard.ALLOWED_HOSTS, www_redirect=False)
+app.add_middleware(webguard.RequestGuard)  # added last, so it runs first and its headers are on every answer
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 STARTED = time.time()

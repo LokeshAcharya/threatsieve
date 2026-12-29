@@ -37,7 +37,7 @@ class SqlInjectionTests(unittest.TestCase):
             iid = store.upsert_indicator(con, "ip", SEEDED, t)
             store.upsert_sighting(con, iid, "blocklistde-all", "attack", t, {})
             store.rescore(con, [iid])
-        cls.client = TestClient(web.app)
+        cls.client = TestClient(web.app, base_url="http://127.0.0.1:8800")
 
     def count(self):
         with db.session() as con:

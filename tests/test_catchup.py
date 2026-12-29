@@ -100,7 +100,7 @@ class CatchUpTests(unittest.TestCase):
 class BannerTests(unittest.TestCase):
     def setUp(self):
         health._last_busy = 0.0
-        self.client = TestClient(web.app)
+        self.client = TestClient(web.app, base_url="http://127.0.0.1:8800")
 
     def test_overview_shows_the_banner_while_catching_up(self):
         set_feeds(lambda f: 3 * 86400 if f.id == FEED.id else 30)
