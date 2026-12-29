@@ -6,6 +6,8 @@ python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or
 python -m threatsieve.cli aggregate         merge pending IntelMQ events
 python -m threatsieve.cli rescore           recompute every score
 python -m threatsieve.cli stats             counts per type/verdict and feed health
+python -m threatsieve.cli backup [--no-keys]  copy the database and settings to var/backups/
+python -m threatsieve.cli restore <folder>  put a backup back (the tool must be stopped)
 python -m threatsieve.cli demo-seed         fill an empty database with demo data (THREATSIEVE_VAR must point elsewhere)
 """
 
@@ -76,6 +78,36 @@ def cmd_demo_seed() -> int:
     return 0
 
 
+def cmd_backup(rest: list[str]) -> int:
+    from . import backup
+
+    try:
+        d = backup.create(keys="--no-keys" not in rest)
+    except (backup.BackupError, OSError) as exc:
+        print(f"Backup failed: {exc}", file=sys.stderr)
+        return 1
+    size = sum(f.stat().st_size for f in d.iterdir()) / 1e6
+    print(f"Backup written to {d} ({size:.0f} MB)")
+    if (d / "settings.json").exists():
+        print("It contains your API keys: keep it private, or use --no-keys.")
+    return 0
+
+
+def cmd_restore(source: str) -> int:
+    from pathlib import Path
+
+    from . import backup
+
+    try:
+        old = backup.restore(Path(source))
+    except (backup.BackupError, OSError) as exc:
+        print(f"Nothing was restored: {exc}", file=sys.stderr)
+        return 1
+    db.init()  # brings an older backup up to the current table layout
+    print("Restored." + (f" The previous data is in {old}" if old else ""))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__)
@@ -94,6 +126,10 @@ def main(argv: list[str]) -> int:
             print("changed:", store.rescore(con))
     elif cmd == "stats":
         cmd_stats()
+    elif cmd == "backup":
+        return cmd_backup(rest)
+    elif cmd == "restore" and rest:
+        return cmd_restore(rest[0])
     elif cmd == "demo-seed":
         return cmd_demo_seed()
     else:

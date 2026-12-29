@@ -9,6 +9,8 @@
 #   ./threatsieve.sh logs        follow the logs
 #   ./threatsieve.sh lookup X    look up an IP/domain/URL/hash/CVE from the terminal
 #   ./threatsieve.sh update      fetch all feeds now
+#   ./threatsieve.sh backup      copy the database and settings to var/backups/ (safe while running; has your API keys)
+#   ./threatsieve.sh restore D   put backup folder D back (stop the tool first; current data is kept aside)
 #   ./threatsieve.sh desktop     add "Threatsieve" to your applications menu
 #   ./threatsieve.sh certstream  install the local CertStream server for the certificate watch (optional)
 #   ./threatsieve.sh test        run the unit tests (offline, uses a temporary data folder)
@@ -344,6 +346,10 @@ case "${1:-run}" in
   logs) cmd_logs ;;
   lookup) shift; [[ $# -gt 0 ]] || die "Usage: ./threatsieve.sh lookup <value>"; exec "$PY" -m threatsieve.cli lookup "$@" ;;
   update) cmd_update ;;
+  backup) shift; exec "$PY" -m threatsieve.cli backup "$@" ;;
+  restore) shift; [[ $# -gt 0 ]] || { ls -1 "$VAR/backups" 2>/dev/null; die "Usage: ./threatsieve.sh restore <backup folder>"; }
+    ! gui_up || die "Threatsieve is running. Stop it first: ./threatsieve.sh stop"
+    exec "$PY" -m threatsieve.cli restore "$(cd "$OLDPWD" 2>/dev/null && realpath -- "$1")" ;;
   desktop) cmd_desktop ;;
   certstream) cmd_certstream ;;
   demo) cmd_demo ;;
