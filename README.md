@@ -3,7 +3,7 @@
 [![tests](https://github.com/LokeshAcharya/threatsieve/actions/workflows/tests.yml/badge.svg)](https://github.com/LokeshAcharya/threatsieve/actions/workflows/tests.yml)
 
 A threat-intelligence workbench that runs on one Linux machine, with no Docker and no cloud account.
-It collects 33 free feeds, scores every IP, domain, URL, hash and CVE it sees, and tells you **why** it
+It collects 31 free feeds, scores every IP, domain, URL, hash and CVE it sees, and tells you **why** it
 reached each verdict. You can look things up, collect them into cases, and export blocklists for your
 firewall, Pi-hole or MISP.
 
@@ -21,13 +21,13 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries and ATT&CK n
 
 | | |
 |---|---|
-| **Collect** | 33 free sources: 16 through [IntelMQ](https://github.com/certtools/intelmq) bots, plus built-in collectors for IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, the CIRCL OSINT MISP feed and 8 security-research blogs. Five more feeds (abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
-| **Score** | Each source has a weight and a freshness half-life. Sources combine with noisy-OR, so a second listing adds less than the first. Top-100k sites (Tranco, Umbrella) and your own allowlist are capped. The indicator page shows each source's contribution. |
+| **Collect** | 31 free feeds. 26 work without an account: 14 through [IntelMQ](https://github.com/certtools/intelmq) bots, the rest through built-in collectors, such as IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, the CIRCL OSINT MISP feed and 8 security-research blogs. The other five (three from abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
+| **Score** | Each source has a weight and a freshness half-life. Sources combine with noisy-OR, one vote per operator, so two lists from the same operator do not count twice. Popular sites (Tranco, Umbrella) and known research scanners are capped unless strong feeds disagree, and anything on your own allowlist scores 0. The indicator page shows how each source counted. |
 | **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 11 lookup services, quota-aware and cached. Private and reserved IPs are never sent to them. |
 | **Cases** | Group the indicators of one investigation, paste whole reports to extract IOCs (defanged ones too), keep a timeline of notes, and close a case with a resolution. Export as CSV, STIX 2.1 or a MISP event. |
 | **Threat reports** | New articles from Check Point, Microsoft, Securelist, Proofpoint, The DFIR Report, Unit 42, ESET and SANS ISC. It extracts IOCs and MITRE ATT&CK techniques, skips reference links and known benign hashes ([MISP warninglists](https://github.com/MISP/misp-warninglists)), and lists CVEs separately. |
 | **Watch** | A watchlist for your own IPs and domains, plus an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
-| **Export** | nftables, ipset, hosts/Pi-hole, plain list, CSV, STIX 2.1, and a **MISP feed** that a MISP instance can subscribe to. |
+| **Export** | nftables, ipset, hosts/Pi-hole, plain list, CSV, STIX 2.1, and a **MISP feed** that a MISP instance can subscribe to. Private, reserved, allowlisted and scanner addresses are left out of blocklists. |
 
 ![Indicator page, dark theme](docs/screenshots/indicator-dark.png)
 
@@ -36,13 +36,15 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries and ATT&CK n
 | | Threatsieve | IntelOwl | OpenCTI | MISP |
 |---|---|---|---|---|
 | Install | one bash script, no Docker | Docker Compose | Docker, Elasticsearch | full web stack |
-| RAM | ~1.6 GB in use (measured, 29 processes) | 4 GB basic, 16 GB heavy use | 8 GB core + 8 GB Elasticsearch | 4 GB, 8 GB recommended |
-| Collects feeds by itself | yes (33) | no (analyzes on demand) | via connectors | yes |
-| Explains each verdict | yes, per source | per analyzer report | no single score | no |
-| Built for | one analyst or small team | IOC enrichment at scale | a knowledge graph | sharing between organisations |
+| RAM | ~0.7 GB in use (measured, 14 processes) | 4 GB basic, 16 GB heavy use | 8 GB platform + 8 GB Elasticsearch | 4 GB, 8 GB recommended |
+| Collects feeds by itself | yes (31) | optional (Ingestors) | via connectors | yes |
+| Explains each verdict | yes, per source | per analyzer report | one score per indicator, lowered with age | no |
+| Built for | one analyst on one computer | IOC enrichment at scale | a knowledge graph | sharing between organisations |
 
-Sources for the other tools: [IntelOwl installation](https://intelowlproject.github.io/docs/IntelOwl/installation),
-[OpenCTI deployment](https://docs.opencti.io/latest/deployment/overview/),
+Sources for the other tools: [IntelOwl installation](https://intelowlproject.github.io/docs/IntelOwl/installation)
+and [usage](https://intelowlproject.github.io/docs/IntelOwl/usage/),
+[OpenCTI sizing](https://filigran.io/docs/deploy/plan/sizing/)
+and [decay rules](https://docs.opencti.io/latest/administration/decay-rules/),
 [MISP performance tuning](https://misp-project.org/misp-performance-tuning/),
 [misp-docker requirements](https://jisccti.github.io/misp-docker/requirements).
 
@@ -57,7 +59,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 96 offline tests (`./threatsieve.sh test`), including SQL-injection and XML-attack tests, plus `ruff` lint and format checks, run by GitHub Actions on every push.
+- **Tests:** 222 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
 
 ## Commands
 
@@ -67,6 +69,8 @@ so it can feed them.
 ./threatsieve.sh status        what is running
 ./threatsieve.sh lookup X      look up an indicator from the terminal
 ./threatsieve.sh update        fetch all feeds now
+./threatsieve.sh backup        copy the database and settings to var/backups/ (includes your API keys)
+./threatsieve.sh restore D     put backup folder D back (stop the tool first)
 ./threatsieve.sh certstream    install the local CertStream server (optional)
 ./threatsieve.sh desktop       add it to your applications menu
 ./threatsieve.sh test          run the unit tests
@@ -80,6 +84,8 @@ Keyboard: `/` search · `g o` overview · `g i` indicators · `g c` cases · `g 
 Python 3.13 · FastAPI · Jinja2 · htmx · SQLite (WAL) · IntelMQ 3.5 · Valkey. Fonts: IBM Plex (OFL).
 Colours: Radix Colors.
 Everything listens on 127.0.0.1 only. API keys stay in `var/settings.json` (mode 600) and are never logged.
+What the tool protects, and what it does not: [threat model](docs/threat-model.md). To report a vulnerability:
+[SECURITY.md](SECURITY.md).
 
 ## Data and licences
 
