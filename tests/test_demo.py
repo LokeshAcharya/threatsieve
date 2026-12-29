@@ -85,6 +85,13 @@ class DemoDataTests(unittest.TestCase):
         statuses = {r[0] for r in self.con.execute("SELECT status FROM case_file")}
         self.assertEqual(statuses, {"open", "resolved", "false_positive"})
 
+    def test_scores_do_not_depend_on_todays_date(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("threatsieve.store._now", lambda: NOW + 60 * 86400):
+            later = seeded(tmp)
+            q = "SELECT type, value, score, verdict FROM indicator ORDER BY type, value"
+            self.assertEqual([tuple(r) for r in later.execute(q)], [tuple(r) for r in self.con.execute(q)])
+            later.close()
+
     def test_deterministic(self):
         with tempfile.TemporaryDirectory() as tmp:
             other = seeded(tmp)

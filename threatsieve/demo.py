@@ -443,7 +443,7 @@ def seed(con, now: int | None = None, rng_seed: int = 2026) -> dict:
         _reports(s)
         _feed_state(s)
         db.set_meta(con, "history_since", str(s.ago(30)))
-    store.rescore(con)
+    store.rescore(con, now=now)
     with con:
         _history(s)
         _cases(s)

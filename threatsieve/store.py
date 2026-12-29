@@ -110,10 +110,10 @@ def prune_history(con) -> int:
     return con.execute("DELETE FROM score_history WHERE ts < ?", (cut,)).rowcount
 
 
-def rescore(con, ids: list[int] | None = None, batch: int = 5000) -> int:
+def rescore(con, ids: list[int] | None = None, batch: int = 5000, now: int | None = None) -> int:
     """Recompute score/verdict/tags. ids=None → all indicators (applies time decay)."""
     extra = config.load_settings().get("allowlist_extra", [])
-    t = _now()
+    t = now or _now()
     changed = 0
     if ids is None:
         id_iter = (r[0] for r in con.execute("SELECT id FROM indicator").fetchall())
