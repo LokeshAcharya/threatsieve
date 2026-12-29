@@ -41,9 +41,10 @@
 
   <section class="panel">
     <h2 style="margin-bottom:8px">Your allowlist</h2>
-    <p class="small muted">Domains, IPs or URLs that must never be flagged (one per line). Domains here also cover their subdomains.
-      The top 100,000 sites from Tranco and Cisco Umbrella are allowlisted automatically (exact host only, so phishing on free hosting is still caught).</p>
-    <textarea name="allowlist_extra" rows="6" placeholder="mycompany.com&#10;203.0.113.10">{{ s.allowlist_extra|join('\n') }}</textarea>
+    <p class="small muted">Domains, IPs, networks or URLs that must never be flagged or exported (one per line). Domains also cover their subdomains, networks everything inside them.
+      A listed network that contains one of your addresses keeps its verdict but is left out of exports.
+      The top 100,000 sites from Tranco and Cisco Umbrella only soften a verdict: a site needs two strong sources, one exact URL on it needs one.</p>
+    <textarea name="allowlist_extra" rows="6" placeholder="mycompany.com&#10;203.0.113.10&#10;198.51.100.0/24">{{ s.allowlist_extra|join('\n') }}</textarea>
   </section>
   <section class="panel">
     <h2 style="margin-bottom:8px">Lookups</h2>

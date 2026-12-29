@@ -5,11 +5,13 @@ import os
 import tempfile
 import unittest
 
+from fastapi.testclient import TestClient
+
 if "THREATSIEVE_VAR" not in os.environ:  # one temporary data folder shared by all test modules
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import collectors, config, db, enrich, intelmq_conf, scoring, store, warninglists
+from threatsieve import collectors, config, db, enrich, intelmq_conf, scoring, store, warninglists, web
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -155,3 +157,88 @@ class ScannerTests(unittest.TestCase):
             no_network_lists()
             self.assertTrue(collectors.due(con, "misp-warninglists"))
             con.execute("DELETE FROM feed_state WHERE feed='misp-warninglists'")
+
+
+class StoredCase(unittest.TestCase):
+    """Real rows in the shared test database, removed afterwards."""
+
+    def setUp(self):
+        no_network_lists()
+        self.ids = []
+        self.addCleanup(self._clean)
+
+    def _clean(self):
+        with db.session() as con:
+            con.executemany("DELETE FROM indicator WHERE id=?", [(i,) for i in self.ids])
+            con.execute("DELETE FROM allow_domain WHERE domain LIKE '%example.org'")
+        self.allow()
+
+    def allow(self, *entries):
+        config.save_settings({**config.load_settings(), "allowlist_extra": list(entries)})
+
+    def add(self, type_, value, *feeds):
+        t = db.now()
+        with db.session() as con:
+            iid = store.upsert_indicator(con, type_, value, t)
+            for feed, category in feeds:
+                store.upsert_sighting(con, iid, feed, category, t, {"confidence": 100})
+            store.rescore(con, [iid])
+        self.ids.append(iid)
+        return iid
+
+    def verdicts(self):
+        with db.session() as con:
+            store.rescore(con, self.ids)
+            marks = ",".join("?" * len(self.ids))
+            q = f"SELECT value, score, verdict FROM indicator WHERE id IN ({marks})"  # noqa: S608 - bound params only
+            return {r[0]: (r[1], r[2]) for r in con.execute(q, self.ids)}
+
+
+URLHAUS, THREATFOX = ("abusech-urlhaus", "malware"), ("abusech-threatfox", "malware")
+OPENPHISH, BLOG = ("openphish", "phishing"), ("blog-reports", "malware")
+ABUSEIPDB, CINS = ("abuseipdb-blacklist", "attack"), ("cins-army", "attack")
+DROP = ("spamhaus-drop", "bad-network")
+
+
+class AllowlistTests(StoredCase):
+    def test_own_allowlist_is_absolute(self):
+        self.add("domain", "vpn.corp.example.com", URLHAUS, OPENPHISH)
+        self.add("url", "http://corp.example.com/a.exe", URLHAUS, OPENPHISH)
+        self.add("ip", "198.51.100.7", ABUSEIPDB, CINS)
+        self.add("cidr", "198.51.100.0/28", DROP)
+        self.add("url", "http://198.51.100.9/x", URLHAUS)
+        self.assertEqual({v for _, v in self.verdicts().values()}, {"malicious"})
+        self.allow("corp.example.com", "198.51.100.0/24")
+        self.assertEqual(set(self.verdicts().values()), {(0, "allowlisted")})
+
+    def test_own_allowlist_goes_no_further_than_it_says(self):
+        self.allow("corp.example.com", "198.51.100.8")
+        self.add("domain", "notcorp.example.com", OPENPHISH)
+        self.add("ip", "198.51.100.80", ABUSEIPDB)
+        self.add("cidr", "198.51.100.0/24", DROP)  # contains an allowlisted address: still a criminal network
+        self.assertEqual({v for _, v in self.verdicts().values()}, {"malicious"})
+
+    def test_popularity_only_softens(self):
+        with db.session() as con:
+            con.execute("INSERT INTO allow_domain VALUES('code.example.org', 50, 'tranco')")
+        self.add("domain", "code.example.org", URLHAUS)
+        self.add("url", "https://code.example.org/", URLHAUS)
+        self.add("url", "https://code.example.org/u/r/payload.zip", URLHAUS)
+        self.add("url", "https://code.example.org/u/r/readme", BLOG)
+        got = self.verdicts()
+        self.assertEqual(got["code.example.org"], (15, "allowlisted"))
+        self.assertEqual(got["https://code.example.org/"], (15, "allowlisted"), "the bare site is the site")
+        self.assertEqual(got["https://code.example.org/u/r/payload.zip"][1], "malicious")
+        self.assertEqual(got["https://code.example.org/u/r/readme"], (15, "allowlisted"), "weak source: capped")
+        self.add("domain", "code.example.org", URLHAUS, OPENPHISH)
+        self.assertEqual(self.verdicts()["code.example.org"][1], "malicious", "two strong operators outweigh it")
+
+    def test_page_and_settings_follow_the_same_rules(self):
+        self.add("ip", "198.51.100.7", ABUSEIPDB, CINS)
+        client = TestClient(web.app, base_url="http://127.0.0.1:8800", headers={"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(client.post("/allowlist/add", data={"value": "198.51.100.0/24"}).status_code, 200)
+        with db.session() as con:
+            q = "SELECT verdict FROM indicator WHERE value='198.51.100.7'"
+            self.assertEqual(con.execute(q).fetchone()[0], "allowlisted")
+            client.post("/settings", data={"allowlist_extra": ""})
+            self.assertEqual(con.execute(q).fetchone()[0], "malicious", "emptying the list must rescore")

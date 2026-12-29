@@ -75,9 +75,15 @@ def score(
     allowlisted: bool = False,
     benign_scanner: bool = False,
     inherited: list[dict] | None = None,
+    user_allowlisted: bool = False,
+    strong_needed: int = 2,
 ) -> tuple[int, str, list[str]]:
     """sightings: dicts with feed, category, last_seen, detail.  inherited: sightings of a
-    containing network/ASN (count at 60 %).  Returns (score, verdict, tags)."""
+    containing network/ASN (count at 60 %).  Returns (score, verdict, tags).
+
+    allowlisted: a popular site (Tranco, Umbrella). Capped, unless `strong_needed` operators with a strong
+    feed list it: 2 for a site as a whole, 1 for one exact URL on it (see store.strong_needed).
+    user_allowlisted: on the user's own list. Absolute: always 0, whatever the feeds say."""
     votes: dict[str, float] = {}  # operator -> its strongest sighting
     tags, strong, floor = set(), set(), 0.0
     tor = any(s["category"] == "tor" and freshness(type_, s["feed"], s["last_seen"], now) >= 0.5 for s in sightings)
@@ -108,7 +114,9 @@ def score(
         votes[op] = max(votes.get(op, 0.0), w * freshness("cidr", s["feed"], s["last_seen"], now))
         tags.add("in-" + s["category"])
     value = max(combine(list(votes.values())), round(floor))
-    if allowlisted and len(strong) < 2:
+    if user_allowlisted:
+        return 0, "allowlisted", sorted(tags | {"allowlisted"})
+    if allowlisted and len(strong) < strong_needed:
         value = min(value, 15)
         tags.add("allowlisted")
     if benign_scanner:

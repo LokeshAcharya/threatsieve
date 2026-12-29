@@ -16,6 +16,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import (
@@ -358,7 +359,14 @@ def indicator(request: Request, type_: str, value: str):
         user_allow = store.user_allowlisted(type_, value, dom, settings.get("allowlist_extra", []))
         benign = store.benign_scanner(con, type_, value, sightings)
         score, verdict, tags = scoring.score(
-            type_, sightings, t, allowlisted=bool(allow) or user_allow, benign_scanner=benign, inherited=inherited
+            type_,
+            sightings,
+            t,
+            allowlisted=bool(allow),
+            benign_scanner=benign,
+            inherited=inherited,
+            user_allowlisted=user_allow,
+            strong_needed=store.strong_needed(type_, value),
         )
         related = []  # superseded by graph.neighbours (same data for list and graph views)
         kev = dict(con.execute("SELECT * FROM kev WHERE cve=?", (value,)).fetchone() or {}) if type_ == "cve" else None
@@ -1127,7 +1135,7 @@ def settings_page(request: Request, msg: str = ""):
 async def settings_save(request: Request):
     form = await request.form()
     s = config.load_settings()
-    before = dict(s["keys"])
+    before, allow_before = dict(s["keys"]), s["allowlist_extra"]
     for k in config.PROVIDERS:
         v = (form.get(f"key_{k}") or "").strip()
         if form.get(f"clear_{k}"):
@@ -1152,13 +1160,8 @@ async def settings_save(request: Request):
                 )
                 collectors.forget_version(con, fid)
         enrich.forget_failures()
-    with db.session() as con:
-        store.rescore(
-            con,
-            [r[0] for r in con.execute("SELECT id FROM indicator WHERE type IN ('domain','url','ip')")]
-            if s["allowlist_extra"]
-            else [],
-        )
+    if s["allowlist_extra"] != allow_before:  # in a thread: other pages keep working meanwhile
+        await run_in_threadpool(store.allowlist_changed, allow_before, s["allowlist_extra"])
     note = (
         " Feeds using the new key will download within a minute."
         if changed and any(f.needs_key in changed for f in FEEDS)
@@ -1192,16 +1195,11 @@ def _esc(s: str) -> str:
 @app.post("/allowlist/add")
 def allow_add(value: str = Form(...), back: str = Form("/")):
     s = config.load_settings()
-    v = value.strip().lower()
-    if v and v not in s["allowlist_extra"]:
+    v, before = value.strip().lower(), list(s["allowlist_extra"])
+    if v and v not in before:
         s["allowlist_extra"].append(v)
         config.save_settings(s)
-    with db.session() as con:
-        ids = [
-            r[0]
-            for r in con.execute("SELECT id FROM indicator WHERE value=? OR host=? OR host LIKE ?", (v, v, "%." + v))
-        ]
-        store.rescore(con, ids)
+        store.allowlist_changed(before, s["allowlist_extra"])
     return RedirectResponse(_safe_back(back), status_code=303)
 
 

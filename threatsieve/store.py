@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from urllib.parse import urlsplit
 
-from . import config, ioc, scoring, warninglists
-from .db import loads
+from . import config, guard, ioc, scoring, warninglists
+from .db import loads, session
 from .db import now as _now
 
 
@@ -78,15 +79,19 @@ def allowlist_rank(con, domain: str | None) -> tuple[int, str] | None:
 
 
 def user_allowlisted(type_: str, value: str, host: str | None, extra: list[str]) -> bool:
-    for item in extra:
-        item = item.strip().lower()
-        if not item:
-            continue
-        if value == item or (host and (host == item or host.endswith("." + item))):
-            return True
-        if type_ == "domain" and value.endswith("." + item):
-            return True
-    return False
+    return guard.user_allowlist(extra).covers(type_, value, host)
+
+
+def strong_needed(type_: str, value: str) -> int:
+    """How many strong operators outweigh a site's popularity. A top site says nothing about one path on it
+    (malware on github.com), so one is enough for an exact URL. "https://site/" is the site itself."""
+    if type_ != "url":
+        return 2
+    try:
+        u = urlsplit(value)
+    except ValueError:
+        return 2
+    return 1 if u.path.strip("/") or u.query else 2
 
 
 # A listed scanner address can be handed to somebody else, so a strong listing for one of these wins.
@@ -177,14 +182,14 @@ def rescore(con, ids: list[int] | None = None, now: int | None = None, step=None
         updates = []
         for iid, r in inds.items():
             dom = r["value"] if r["type"] == "domain" else r["host"]
-            allow = (r["type"] in ("domain", "url") and allowlist_rank(con, dom) is not None) or user_allowlisted(
-                r["type"], r["value"], r["host"], extra
-            )
+            popular = r["type"] in ("domain", "url") and allowlist_rank(con, dom) is not None
             s, v, tags = scoring.score(
                 r["type"],
                 sights.get(iid, []),
                 t,
-                allowlisted=allow,
+                allowlisted=popular,
+                user_allowlisted=user_allowlisted(r["type"], r["value"], r["host"], extra),
+                strong_needed=strong_needed(r["type"], r["value"]) if popular else 2,
                 benign_scanner=benign_scanner(con, r["type"], r["value"], sights.get(iid, [])),
             )
             tj = json.dumps(tags)
@@ -210,6 +215,20 @@ def rescore(con, ids: list[int] | None = None, now: int | None = None, step=None
     if chunk:
         flush(chunk)
     return changed
+
+
+def allowlist_changed(before: list[str], after: list[str]) -> int:
+    """Rescore the indicators that the user's allowlist covers now but did not before, or the other way round.
+    Committed in batches, so that a note or the scheduler does not wait. Returns how many were looked at again."""
+    old, new = guard.user_allowlist(before), guard.user_allowlist(after)
+    with session() as con:
+        ids = [
+            r["id"]
+            for r in con.execute("SELECT id, type, value, host FROM indicator").fetchall()
+            if old.covers(r["type"], r["value"], r["host"]) != new.covers(r["type"], r["value"], r["host"])
+        ]
+        rescore(con, ids, step=lambda: time.sleep(0.01))
+    return len(ids)
 
 
 def asn_for_ip(con, ip: str) -> dict | None:
