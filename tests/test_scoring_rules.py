@@ -18,6 +18,7 @@ from threatsieve import (
     config,
     db,
     enrich,
+    evaluate,
     exports,
     guard,
     intelmq_conf,
@@ -351,3 +352,17 @@ class ExportSafetyTests(StoredCase):
             self.assertIn("192.0.2.7", {r["value"] for r in misp.day_rows(con, day, 70)})
             self.allow("192.0.2.0/28")
             self.assertNotIn("192.0.2.7", {r["value"] for r in misp.day_rows(con, day, 70)})
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_a_hidden_operator_is_predicted_by_the_others(self):
+        both, single = [seen("cins-army"), seen("binarydefense"), seen("turris-greylist")], [seen("cins-army")]
+        ips = dict(enumerate([both] * 30 + [single] * 70))
+        r = evaluate.judge(ips, "CZ.NIC Turris", NOW)
+        self.assertEqual((r["hidden"], r["auc"]), (30, 100.0))
+        self.assertEqual(evaluate.judge(dict(enumerate([both] * 5 + [both[:2]] * 5)), "CZ.NIC Turris", NOW)["auc"], 50)
+
+    def test_ipsum_cannot_leak_the_answer(self):
+        ips = {1: [seen("ipsum", lists=8), seen("cins-army")], 2: [seen("ipsum", lists=8)]}
+        self.assertEqual(evaluate.judge(ips, "Sentinel IPS", NOW)["hidden"], 0)
+        self.assertEqual(evaluate.operators(ips, minimum=1), ["Sentinel IPS"])
