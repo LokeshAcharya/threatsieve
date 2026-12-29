@@ -8,7 +8,7 @@ if "THREATSIEVE_VAR" not in os.environ:  # one temporary data folder shared by a
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import config, db, intelmq_conf, scoring
+from threatsieve import config, db, enrich, intelmq_conf, scoring
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -72,3 +72,19 @@ class OneVotePerOperatorTests(unittest.TestCase):
     def test_a_network_and_its_asn_from_one_operator_give_one_inherited_vote(self):
         net, asn = seen("spamhaus-drop", "bad-network"), seen("spamhaus-asndrop", "bad-asn")
         self.assertEqual(self.value("ip", inherited=[net, asn]), self.value("ip", inherited=[net]))
+
+
+class ThreatFoxConfidenceTests(unittest.TestCase):
+    def test_default_confidence_is_not_enough_to_block(self):
+        for confidence, verdict in ((25, "suspicious"), (50, "suspicious"), (75, "malicious"), (100, "malicious")):
+            with self.subTest(confidence=confidence):
+                sighting = seen("abusech-threatfox", "c2", confidence=confidence)
+                self.assertEqual(scoring.score("ip", [sighting], NOW)[1], verdict)
+
+    def test_the_lookup_uses_the_same_rule(self):
+        def weight(confidence):
+            data = {"data": [{"threat_type": "botnet_cc", "confidence_level": confidence}]}
+            return enrich._contribution(enrich.BY_ID["threatfox"], data, "ok")[1]
+
+        self.assertEqual(weight(50), 55)
+        self.assertEqual(weight(75), 85)

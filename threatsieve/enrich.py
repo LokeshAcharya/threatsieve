@@ -18,7 +18,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from . import config, db, ioc, store
+from . import config, db, ioc, scoring, store
 
 log = logging.getLogger("threatsieve.enrich")
 UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
@@ -521,8 +521,8 @@ def _contribution(p: Provider, data: dict, state: str) -> tuple[str, int] | None
             return "malware", 80
         best = max(items, key=lambda x: int(x.get("confidence_level") or 0))
         cat = TF_CATEGORY.get(best.get("threat_type"), "malware")
-        if int(best.get("confidence_level") or 0) < 50:
-            return cat, 55
+        if int(best.get("confidence_level") or 0) < scoring.THREATFOX_VETTED:
+            return cat, scoring.THREATFOX_UNVETTED_WEIGHT
         return cat, 85 if cat == "c2" else 80
     if p.id == "urlhaus":
         # "offline" = no longer serving malware (URLhaus docs); still evidence, but weaker.

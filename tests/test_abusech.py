@@ -111,7 +111,10 @@ class ThreatFoxTests(unittest.TestCase):
         self.assertIn(TF, enrich.applicable("sha1"))
 
     def test_score_follows_the_threat_type(self):
-        self.assertEqual(enrich._contribution(TF, FX["tf_ip_wildcard"], "ok"), ("c2", 85))  # botnet_cc
+        c2 = copy.deepcopy(FX["tf_ip_wildcard"])  # botnet_cc, at ThreatFox's default confidence of 50
+        self.assertEqual(enrich._contribution(TF, c2, "ok"), ("c2", 55))
+        c2["data"][0]["confidence_level"] = 75
+        self.assertEqual(enrich._contribution(TF, c2, "ok"), ("c2", 85))
         self.assertEqual(enrich._contribution(TF, FX["tf_url"], "ok"), ("malware", 80))  # payload_delivery
         low = copy.deepcopy(FX["tf_url"])
         low["data"][0]["confidence_level"] = 25

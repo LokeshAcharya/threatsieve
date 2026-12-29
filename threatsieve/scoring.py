@@ -18,6 +18,10 @@ DAY = 86400
 HALF_LIFE_DAYS = {"ip": 10, "cidr": 45, "domain": 30, "url": 14, "asn": 90, "email": 60}
 CONTEXT_CATEGORIES = {"tor"}  # tags, never score
 STRONG_WEIGHT = 70
+# ThreatFox fills in confidence 50 when the submitter gives none (threatfox.abuse.ch/api, "Default: 50"),
+# so anything under 75 is an unvetted report: worth a look, not enough to block on its own.
+THREATFOX_VETTED = 75
+THREATFOX_UNVETTED_WEIGHT = 55
 
 
 def feed_weight(feed_id: str, detail: dict | None = None) -> int:
@@ -25,6 +29,8 @@ def feed_weight(feed_id: str, detail: dict | None = None) -> int:
         count = int((detail or {}).get("lists", 1))
         return min(90, 15 + 10 * count)
     f = FEEDS_BY_ID.get(feed_id)
+    if feed_id == "abusech-threatfox" and int((detail or {}).get("confidence") or 0) < THREATFOX_VETTED:
+        return THREATFOX_UNVETTED_WEIGHT
     if f:
         return f.weight
     if feed_id.startswith("enrich:"):
