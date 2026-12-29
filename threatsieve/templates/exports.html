@@ -7,7 +7,9 @@
   <input id="ms" type="number" name="min_score" min="0" max="100" value="{{ min_score }}" style="width:90px">
   <button class="btn">Update counts</button>
   <span class="muted small">{% for t, n in counts|dictsort %}{{ num(n) }} {{ type_labels.get(t, t) }}{{ ' · ' if not loop.last }}{% else %}Nothing at this score yet.{% endfor %}</span>
+  {% if withheld %}<span class="faint small">Left out for safety: {% for why, n in withheld|dictsort %}{{ num(n) }} {{ why }}{{ ' · ' if not loop.last }}{% endfor %}</span>{% endif %}
 </form>
+{% if no_scanner_lists %}<div class="notice">The lists of research scanners (Censys, Shodan and others) are not downloaded yet, so these files may still contain scanners. This is normal in the first minutes after an update.</div>{% endif %}
 <div class="tablewrap"><table>
   <thead><tr><th>Format</th><th>Contains</th><th>Use it for</th><th></th></tr></thead>
   <tbody>

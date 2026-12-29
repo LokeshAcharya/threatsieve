@@ -4,6 +4,8 @@ import json
 import os
 import tempfile
 import unittest
+from collections import Counter
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -11,7 +13,21 @@ if "THREATSIEVE_VAR" not in os.environ:  # one temporary data folder shared by a
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import collectors, config, db, enrich, intelmq_conf, scoring, store, warninglists, web
+from threatsieve import (
+    collectors,
+    config,
+    db,
+    enrich,
+    exports,
+    guard,
+    intelmq_conf,
+    ioc,
+    misp,
+    scoring,
+    store,
+    warninglists,
+    web,
+)
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -242,3 +258,96 @@ class AllowlistTests(StoredCase):
             self.assertEqual(con.execute(q).fetchone()[0], "allowlisted")
             client.post("/settings", data={"allowlist_extra": ""})
             self.assertEqual(con.execute(q).fetchone()[0], "malicious", "emptying the list must rescore")
+
+
+class GuardTests(unittest.TestCase):
+    """What must never reach a firewall, whatever the score says."""
+
+    def refuse(self, type_, value, *allow, host=None):
+        return guard.refuse(type_, value, host, guard.UserAllowlist(allow))
+
+    def test_private_and_reserved_space(self):
+        for value in ("10.1.2.3", "192.168.1.1", "100.64.0.1", "169.254.1.1", "224.0.0.1", "255.255.255.255"):
+            with self.subTest(value=value):
+                self.assertEqual(self.refuse("ip", value), "private or reserved")
+        for value in ("::1", "fe80::1", "fc00::1", "2001:db8::1", "::ffff:10.0.0.1", "ff02::1"):
+            with self.subTest(value=value):
+                self.assertEqual(self.refuse("ip", value), "private or reserved")
+        self.assertEqual(self.refuse("url", "http://192.168.1.1/x", host="192.168.1.1"), "private or reserved")
+
+    def test_a_wide_network_cannot_hide_a_private_one(self):
+        self.assertTrue(ioc.is_public_net("8.0.0.0/5"), "ipaddress checks both ends only; if this fails, simplify")
+        for value in ("8.0.0.0/5", "0.0.0.0/0", "::/0", "192.0.0.0/8"):
+            with self.subTest(value=value):
+                self.assertEqual(self.refuse("cidr", value), "private or reserved")
+        self.assertEqual(self.refuse("cidr", "8.0.0.0/7"), "network too wide")
+
+
+class DocumentationSpaceIsRoutable:
+    """Tests may only use documentation addresses, so let the guard treat them as ordinary ones."""
+
+    def __enter__(self):
+        docs = {"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"}
+        self.patch = mock.patch.object(guard, "_NEVER", [n for n in guard._NEVER if str(n) not in docs])
+        self.patch.start()
+
+    def __exit__(self, *exc):
+        self.patch.stop()
+
+
+class ExportSafetyTests(StoredCase):
+    def exported(self, fmt="txt"):
+        withheld = Counter()
+        rows = [r for r in exports.select(withheld=withheld) if r["id"] in self.ids]
+        return exports.render(fmt, rows), withheld
+
+    def setUp(self):
+        super().setUp()
+        ctx = DocumentationSpaceIsRoutable()
+        ctx.__enter__()
+        self.addCleanup(ctx.__exit__)
+
+    def test_allowlist_is_read_at_export_time(self):
+        self.add("cidr", "198.51.100.0/24", DROP)
+        self.add("cidr", "203.0.113.0/24", DROP)
+        self.add("ip", "192.0.2.7", ABUSEIPDB, CINS)
+        self.add("domain", "corp.example.com", URLHAUS, OPENPHISH)
+        self.allow("198.51.100.8", "192.0.2.0/25", "example.com")  # saved, but nothing has been rescored
+        for fmt in ("txt", "nft", "ipset", "hosts", "csv", "stix"):
+            with self.subTest(fmt=fmt):
+                out, _ = self.exported(fmt)
+                self.assertNotIn("198.51.100.", out, "a network containing an allowlisted address")
+                self.assertNotIn("192.0.2.", out)
+                self.assertNotIn("corp.example.com", out)
+        out, withheld = self.exported("nft")
+        self.assertIn("203.0.113.0/24", out)
+        self.assertEqual(withheld["contains an address on your allowlist"], 1)
+        self.assertGreaterEqual(withheld["on your allowlist"], 2)
+
+    def test_scanners_and_shared_infrastructure(self):
+        self.add("ip", "192.0.2.7", ABUSEIPDB, CINS)
+        self.add("ip", "198.51.100.7", ABUSEIPDB, CINS)
+        self.assertIn("192.0.2.7", self.exported()[0])
+        network_lists(shadowserver=["192.0.2.0/28"], cloudflare=["198.51.100.0/24"])
+        self.addCleanup(no_network_lists)
+        out, withheld = self.exported()
+        self.assertNotIn("192.0.2.7", out)
+        self.assertNotIn("198.51.100.7", out)
+        self.assertEqual((withheld["research scanner"], withheld["shared infrastructure"]), (1, 1))
+
+    def test_malware_url_on_a_popular_site_never_blocks_the_site(self):
+        with db.session() as con:
+            con.execute("INSERT INTO allow_domain VALUES('code.example.org', 50, 'tranco')")
+        self.add("url", "https://code.example.org/u/r/payload.zip", URLHAUS)
+        self.assertIn("payload.zip", self.exported("csv")[0])
+        self.assertIn("payload.zip", self.exported("stix")[0])
+        for fmt in ("txt", "hosts", "nft", "ipset"):
+            self.assertNotIn("code.example.org", self.exported(fmt)[0], fmt)
+
+    def test_the_misp_feed_is_guarded_too(self):
+        self.add("ip", "192.0.2.7", ABUSEIPDB, CINS)
+        day = misp.days(1)[0]
+        with db.session() as con:
+            self.assertIn("192.0.2.7", {r["value"] for r in misp.day_rows(con, day, 70)})
+            self.allow("192.0.2.0/28")
+            self.assertNotIn("192.0.2.7", {r["value"] for r in misp.day_rows(con, day, 70)})

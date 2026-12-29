@@ -9,6 +9,7 @@ import os
 import signal
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
@@ -36,6 +37,7 @@ from . import (
     reports,
     scoring,
     store,
+    warninglists,
     webguard,
 )
 from .feeds import CATEGORY_LABELS, FEEDS, FEEDS_BY_ID
@@ -742,7 +744,8 @@ def kev_page(request: Request, q: str = "", ransomware: int = 0):
 @app.get("/exports", response_class=HTMLResponse)
 def exports_page(request: Request, min_score: int = 70):
     counts = {}
-    rows = exports.select(min_score=min_score)
+    withheld = Counter()
+    rows = exports.select(min_score=min_score, withheld=withheld)
     for r in rows:
         counts[r["type"]] = counts.get(r["type"], 0) + 1
     return page(
@@ -750,6 +753,8 @@ def exports_page(request: Request, min_score: int = 70):
         "exports.html",
         formats=exports.FORMATS,
         counts=counts,
+        withheld=withheld,
+        no_scanner_lists=not config.DEMO and warninglists.networks_missing(),
         min_score=min_score,
         base=f"http://{config.HOST}:{config.PORT}",
     )

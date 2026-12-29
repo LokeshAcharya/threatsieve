@@ -7,9 +7,10 @@ import io
 import ipaddress
 import json
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 
-from . import db
+from . import config, db, guard, ioc, store
 
 FORMATS = {
     "txt": (
@@ -33,7 +34,26 @@ FORMATS = {
 NET_TYPES = ("ip", "cidr")
 
 
-def select(min_score: int = 70, types: tuple = ("ip", "cidr", "domain", "url"), current_days: int = 3) -> list[dict]:
+def screen(con, rows: list[dict], withheld: Counter | None = None) -> list[dict]:
+    """Drop everything that must never be blocked (see guard.refuse). Counts the reasons in `withheld`."""
+    allow = guard.user_allowlist(config.load_settings().get("allowlist_extra", []))
+    kept = []
+    for r in rows:
+        host = ioc.url_host(r["value"]) if r["type"] == "url" else None
+        reason = guard.refuse(r["type"], r["value"], host, allow)
+        if reason is None:
+            kept.append({**r, "popular_host": store.allowlist_rank(con, host) is not None})
+        elif withheld is not None:
+            withheld[reason] += 1
+    return kept
+
+
+def select(
+    min_score: int = 70,
+    types: tuple = ("ip", "cidr", "domain", "url"),
+    current_days: int = 3,
+    withheld: Counter | None = None,
+) -> list[dict]:
     since = db.now() - current_days * 86400
     marks = ",".join("?" * len(types))
     with db.session() as con:
@@ -46,7 +66,7 @@ def select(min_score: int = 70, types: tuple = ("ip", "cidr", "domain", "url"), 
                 GROUP BY i.id ORDER BY i.score DESC, i.value""",  # noqa: S608 - bound params only
             (min_score, *types, since),
         ).fetchall()
-    return [dict(r) for r in rows]
+        return screen(con, [dict(r) for r in rows], withheld)
 
 
 def render(fmt: str, rows: list[dict]) -> str:
@@ -59,7 +79,8 @@ def _header(comment: str = "#") -> str:
 
 
 def _txt(rows):
-    return _header() + "".join(r["value"] + "\n" for r in rows)
+    # Some readers of plain lists keep only the host of a URL. Never hand them https://github.com/…/x.zip.
+    return _header() + "".join(r["value"] + "\n" for r in rows if not r.get("popular_host"))
 
 
 def _split_nets(rows):

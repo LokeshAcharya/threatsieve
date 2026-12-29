@@ -7,12 +7,13 @@ import unittest
 from unittest import mock
 
 import httpx
+from fastapi.testclient import TestClient
 
 if "THREATSIEVE_VAR" not in os.environ:
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import collectors, config, db, health, maintenance, store, warninglists
+from threatsieve import collectors, config, db, health, maintenance, store, warninglists, web
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -80,6 +81,12 @@ class ScannerListTests(unittest.TestCase):
         self.fetch()
         self.assertEqual(self.row()["status"], "ok")
         self.assertIn("18 of 18 network lists", json.dumps(self.row()["state"]["source_date"]))
+
+    def test_exports_say_when_scanners_are_not_filtered_yet(self):
+        client = TestClient(web.app, base_url="http://127.0.0.1:8800")
+        self.assertIn("may still contain scanners", client.get("/exports").text)
+        self.fetch()
+        self.assertNotIn("may still contain scanners", client.get("/exports").text)
 
 
 if __name__ == "__main__":

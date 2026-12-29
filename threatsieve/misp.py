@@ -19,7 +19,7 @@ import json
 import time
 from datetime import UTC, datetime
 
-from .exports import _stable_uuid4
+from .exports import _stable_uuid4, screen
 from .feeds import CATEGORY_LABELS
 
 ORG = {"name": "threatsieve", "uuid": str(_stable_uuid4("threatsieve-org"))}
@@ -154,7 +154,7 @@ def days(n: int) -> list[str]:
 def day_rows(con, day: str, min_score: int) -> list[dict]:
     lo, hi = _day_bounds(day)
     marks = ",".join("?" * len(FEED_TYPES))
-    return [
+    rows = [
         dict(r)
         for r in con.execute(
             f"""SELECT type, value, score, verdict, tags, first_seen, last_seen FROM indicator
@@ -163,6 +163,7 @@ def day_rows(con, day: str, min_score: int) -> list[dict]:
             (lo, hi, min_score, *FEED_TYPES),
         )
     ]
+    return screen(con, rows)
 
 
 def day_event(con, day: str, min_score: int) -> dict:
