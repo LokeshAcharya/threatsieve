@@ -378,7 +378,8 @@ FEEDS: list[Feed] = [
         0,
         7 * DAY,
         homepage="https://github.com/MISP/misp-warninglists",
-        note="Security-vendor/reference sites and benign hashes that reports mention but are not IOCs (CC0).",
+        note="Security-vendor/reference sites and benign hashes that reports mention but are not IOCs, "
+        "and the networks of research scanners (CC0).",
     ),
     Feed(
         "mitre-attack",

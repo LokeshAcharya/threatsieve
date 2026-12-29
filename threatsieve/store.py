@@ -6,7 +6,7 @@ import json
 import sqlite3
 import time
 
-from . import config, ioc, scoring
+from . import config, ioc, scoring, warninglists
 from .db import loads
 from .db import now as _now
 
@@ -89,9 +89,21 @@ def user_allowlisted(type_: str, value: str, host: str | None, extra: list[str])
     return False
 
 
-def benign_scanner(con, type_: str, value: str) -> bool:
+# A listed scanner address can be handed to somebody else, so a strong listing for one of these wins.
+HOSTILE = {"c2", "malware", "phishing"}
+
+
+def benign_scanner(con, type_: str, value: str, sightings: list[dict] = ()) -> bool:
+    """A research scanner: named by the MISP warninglists, or by a GreyNoise lookup."""
     if type_ != "ip":
         return False
+    if warninglists.scanner(value) and not any(
+        s["category"] in HOSTILE
+        and scoring.feed_weight(s["feed"], s["detail"] if isinstance(s["detail"], dict) else loads(s["detail"], {}))
+        >= scoring.STRONG_WEIGHT
+        for s in sightings
+    ):
+        return True
     row = con.execute(
         "SELECT data FROM enrichment WHERE provider='greynoise' AND type='ip' AND value=? AND ok=1", (value,)
     ).fetchone()
@@ -173,7 +185,7 @@ def rescore(con, ids: list[int] | None = None, now: int | None = None, step=None
                 sights.get(iid, []),
                 t,
                 allowlisted=allow,
-                benign_scanner=benign_scanner(con, r["type"], r["value"]),
+                benign_scanner=benign_scanner(con, r["type"], r["value"], sights.get(iid, [])),
             )
             tj = json.dumps(tags)
             if s != r["score"] or v != r["verdict"] or tj != r["tags"]:

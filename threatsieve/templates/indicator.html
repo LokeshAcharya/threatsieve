@@ -9,7 +9,7 @@
       {% if allow %}<span class="pill v-allowlisted">Top-{{ num(allow[0]) }} site · {{ allow[1]|capitalize }}</span>{% endif %}
       {% if user_allow %}<span class="pill v-allowlisted">On your allowlist</span>{% endif %}
       {% if 'tor' in tags %}<span class="pill v-context">Tor exit node</span>{% endif %}
-      {% if benign %}<span class="pill v-scanner">Benign scanner (GreyNoise)</span>{% endif %}
+      {% if benign %}<span class="pill v-scanner">Known scanner</span>{% endif %}
     </div>
     <div class="ivalue">{{ value }}</div>
     <div class="row" style="gap:6px">

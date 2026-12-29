@@ -356,7 +356,7 @@ def indicator(request: Request, type_: str, value: str):
         dom = value if type_ == "domain" else (ioc.url_host(value) if type_ == "url" else None)
         allow = store.allowlist_rank(con, dom) if dom else None
         user_allow = store.user_allowlisted(type_, value, dom, settings.get("allowlist_extra", []))
-        benign = store.benign_scanner(con, type_, value)
+        benign = store.benign_scanner(con, type_, value, sightings)
         score, verdict, tags = scoring.score(
             type_, sightings, t, allowlisted=bool(allow) or user_allow, benign_scanner=benign, inherited=inherited
         )

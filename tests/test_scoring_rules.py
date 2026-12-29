@@ -1,5 +1,6 @@
 """Scoring, allowlist and export rules. Offline; only reserved addresses and names."""
 
+import json
 import os
 import tempfile
 import unittest
@@ -8,11 +9,23 @@ if "THREATSIEVE_VAR" not in os.environ:  # one temporary data folder shared by a
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import config, db, enrich, intelmq_conf, scoring
+from threatsieve import collectors, config, db, enrich, intelmq_conf, scoring, store, warninglists
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
 NOW = 1_800_000_000
+
+
+def network_lists(**lists):
+    """Install warninglists that hold only these networks, e.g. shadowserver=["192.0.2.0/28"]."""
+    data = {"lists": {k.replace("_", "-"): {"values": v} for k, v in lists.items()}}
+    warninglists.LOCAL.write_text(json.dumps(data))
+    warninglists.reload()
+
+
+def no_network_lists():
+    warninglists.LOCAL.unlink(missing_ok=True)
+    warninglists.reload()
 
 
 def seen(feed, category="attack", age_days=0.0, **detail):
@@ -88,3 +101,57 @@ class ThreatFoxConfidenceTests(unittest.TestCase):
 
         self.assertEqual(weight(50), 55)
         self.assertEqual(weight(75), 85)
+
+
+class ScannerTests(unittest.TestCase):
+    def setUp(self):
+        network_lists(shadowserver=["192.0.2.0/28", "2001:db8:1::/64"], cloudflare=["198.51.100.0/24"])
+        self.addCleanup(no_network_lists)
+
+    def test_matching(self):
+        for value, want in (
+            ("192.0.2.1", True),
+            ("192.0.2.16", False),
+            ("2001:db8:1::5", True),
+            ("192.0.2.0/29", True),
+            ("192.0.2.0/24", False),  # a bigger network is not a scanner because part of it is
+            ("198.51.100.7", False),
+            ("not an address", False),
+        ):
+            with self.subTest(value=value):
+                self.assertIs(warninglists.scanner(value), want)
+        self.assertTrue(warninglists.shared("198.51.100.7"))
+
+    def test_scanner_verdict_without_a_greynoise_lookup(self):
+        with db.session() as con:
+            attacks = [seen("abuseipdb-blacklist"), seen("cins-army")]
+            self.assertTrue(store.benign_scanner(con, "ip", "192.0.2.1", attacks))
+            value, verdict, _ = scoring.score("ip", attacks, NOW, benign_scanner=True)
+            self.assertEqual((value, verdict), (25, "scanner"))
+
+    def test_strong_c2_listing_beats_the_scanner_list(self):
+        with db.session() as con:
+            c2 = seen("abusech-threatfox", "c2", confidence=100)
+            self.assertFalse(store.benign_scanner(con, "ip", "192.0.2.1", [c2]))
+            self.assertTrue(store.benign_scanner(con, "ip", "192.0.2.1", [seen("circl-osint", "malware")]))
+
+    def test_refresh_survives_one_missing_list(self):
+        def fetch(url):
+            if "shadowserver/" in url or "shodan-scanning/" in url:
+                raise OSError("404")
+            return json.dumps({"version": 1, "type": "cidr", "list": ["203.0.113.0/28"]}).encode()
+
+        warninglists.build(fetch)
+        self.assertTrue(warninglists.scanner("203.0.113.1"))
+        self.assertTrue(warninglists.scanner("192.0.2.1"), "the last copy of the missing list is kept")
+
+    def test_first_start_after_the_upgrade_downloads_the_lists(self):
+        with db.session() as con:
+            t = db.now() - 3600
+            con.execute(
+                "INSERT OR REPLACE INTO feed_state(feed,last_fetch,last_ok) VALUES('misp-warninglists',?,?)", (t, t)
+            )
+            self.assertFalse(collectors.due(con, "misp-warninglists"))
+            no_network_lists()
+            self.assertTrue(collectors.due(con, "misp-warninglists"))
+            con.execute("DELETE FROM feed_state WHERE feed='misp-warninglists'")

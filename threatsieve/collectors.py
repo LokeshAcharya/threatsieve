@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import config, db, retry, store
+from . import config, db, retry, store, warninglists
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
 log = logging.getLogger("threatsieve.collectors")
@@ -608,10 +608,6 @@ def _reports_run(con):
 
 
 def _warninglists_run(con):
-    import hashlib
-
-    from . import warninglists
-
     with httpx.Client(timeout=60, follow_redirects=True, headers={"User-Agent": UA}) as client:
 
         def fetch(url):
@@ -621,9 +617,13 @@ def _warninglists_run(con):
 
         n, note = warninglists.build(fetch)
         cleaned = __import__("threatsieve.reports", fromlist=["clean_existing"]).clean_existing(con)
+    with con:  # the scanner networks may have changed: let maintenance.py rescore everything next, in batches
+        db.set_meta(con, "job:rescore", 0)
     if cleaned["removed"]:
         note += f"; removed {cleaned['removed']} reference links/benign hashes from reports"
-    return n, note[:200], hashlib.sha256(warninglists.LOCAL.read_bytes()).digest()
+    missing = "research scanners are not recognised yet: no network list could be downloaded"
+    partial = missing if warninglists.networks_missing() else ""
+    return n, note[:200], hashlib.sha256(warninglists.LOCAL.read_bytes()).digest(), partial
 
 
 def _tlds(con, body):
@@ -722,4 +722,6 @@ def due(con, feed_id: str) -> bool:
     last = row["last_fetch"] or 0
     complete = row["last_ok"] == row["last_fetch"] and not db.get_meta(con, f"partial:{feed_id}")
     wait = f.interval if complete else min(f.interval, HOUR)  # retry errors and missing parts sooner
+    if feed_id == "misp-warninglists" and warninglists.networks_missing():
+        wait = min(wait, HOUR)  # first start after an upgrade: scanners are not recognised until this has run
     return db.now() - last >= wait or last > db.now() + 60  # a time in the future: the clock was wrong
