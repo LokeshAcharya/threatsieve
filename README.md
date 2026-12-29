@@ -59,7 +59,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 222 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
+- **Tests:** 224 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
 
 ## Commands
 

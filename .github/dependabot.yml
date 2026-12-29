@@ -1,6 +1,8 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  # "uv", because requirements.txt is made by `uv pip compile`. The "pip" mode runs pip-compile instead,
+  # which leaves setuptools out of the file.
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
