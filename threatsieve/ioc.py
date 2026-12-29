@@ -26,9 +26,10 @@ _REFANG = [
     (re.compile(r"\[:\]"), ":"),
     (re.compile(r"\[/\]"), "/"),
     (re.compile(r"\[@\]|\[at\]|\(at\)", re.IGNORECASE), "@"),
-    (re.compile(r"\bhxxp", re.IGNORECASE), "http"),
+    # Only as a URL scheme: "fxpro.com" and "hxxp-test.com" are real names, not defanged ones.
+    (re.compile(r"\bhxxp(?=s?://)", re.IGNORECASE), "http"),
     (re.compile(r"\bh\[tt\]p", re.IGNORECASE), "http"),
-    (re.compile(r"\bfxp", re.IGNORECASE), "ftp"),
+    (re.compile(r"\bfxp(?=s?://)", re.IGNORECASE), "ftp"),
 ]
 
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
@@ -162,6 +163,11 @@ def norm_url(v: str) -> str | None:
             ipaddress.IPv4Address(host)
         except ValueError:
             return None
+    if ":" in host:  # IPv6: one spelling per address, and the brackets stay ("[2001:db8::1]:8080")
+        try:
+            host = f"[{ipaddress.IPv6Address(host)}]"
+        except ValueError:
+            return None
     try:
         port = p.port  # urlsplit validates the port lazily
     except ValueError:  # e.g. a "http://host:PORT/" placeholder in a report
@@ -211,15 +217,18 @@ def v4_range(type_: str, value: str) -> tuple[int | None, int | None]:
 
 
 # ---------- free-text extraction ----------
+# Every repeat below is bounded, and a run too long to be a domain (253 characters) is skipped whole.
+# Without that, one long unbroken run costs quadratic time and, as `re` holds the GIL, stops every thread.
 _TOKEN = re.compile(
     r"(?:(?:https?|hxxps?|ftp|fxp)\[?:\]?//[^\s\"'<>()]+)"  # URLs (brackets allowed: defanged [.])
+    r"|(?:[A-Za-z0-9._%+-]{254,}+)"  # no indicator is this long: consume it, detect() refuses it
     r"|(?:CVE-\d{4}-\d{4,})"  # CVEs
     r"|(?:\b[0-9a-fA-F]{64}\b|\b[0-9a-fA-F]{40}\b|\b[0-9a-fA-F]{32}\b)"  # hashes
     r"|(?:\b(?:\d{1,3}(?:\[?\.\]?|\(\.\)))\d{1,3}(?:\[?\.\]?|\(\.\))\d{1,3}(?:\[?\.\]?|\(\.\))\d{1,3}(?:/\d{1,2})?\b)"
     r"|(?:\b[0-9a-fA-F:]{2,39}:[0-9a-fA-F:]{1,39}(?:/\d{1,3})?)"  # IPv6 candidates
-    r"|(?:[A-Za-z0-9._%+-]+(?:@|\[at\]|\[@\])[A-Za-z0-9.-]+(?:\.|\[\.\])[A-Za-z]{2,63})"
+    r"|(?:(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}(?:@|\[at\]|\[@\])[A-Za-z0-9.-]{1,253}(?:\.|\[\.\])[A-Za-z]{2,63})"
     r"|(?:\bAS\d{1,10}\b)"
-    r"|(?:\b(?:[A-Za-z0-9_-]{1,63}(?:\.|\[\.\]|\(\.\)))+[A-Za-z]{2,63}\b)",
+    r"|(?:\b(?:[A-Za-z0-9_-]{1,63}(?:\.|\[\.\]|\(\.\))){1,126}[A-Za-z]{2,63}\b)",
     re.IGNORECASE,
 )
 
@@ -266,6 +275,8 @@ def extract(text: str, limit: int = 2000) -> list[tuple[str, str]]:
     seen, out = set(), []
     for m in _TOKEN.finditer(text):
         tok = m.group(0).rstrip(".,;:)]}")
+        if m.group(0)[len(tok) :].startswith("]") and tok.count("[") > tok.count("]"):
+            tok += "]"  # it closed an IPv6 address: http://[2001:db8::1]
         res = detect(tok)
         if not res:
             continue
