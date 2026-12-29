@@ -194,7 +194,7 @@ stop_valkey() {
 }
 
 start_intelmq() {
-  "$PY" -c 'from threatsieve import intelmq_conf as c; c.write_runtime()'
+  "$PY" -c 'from threatsieve import app, intelmq_conf as c, maintenance as m; app.setup_logging(); m.before_start(); c.write_runtime()'
   local out; out="$(intelmqctl start 2>&1 || true)"
   local n_run n_all
   n_run="$(grep -c ' is running' <<<"$out" || true)"; n_all="$(grep -c '^Starting ' <<<"$out" || true)"

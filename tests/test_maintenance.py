@@ -12,7 +12,7 @@ if "THREATSIEVE_VAR" not in os.environ:
     _TMP = tempfile.TemporaryDirectory(prefix="threatsieve-test-")
     os.environ["THREATSIEVE_VAR"] = _TMP.name
 
-from threatsieve import app, backup, collectors, config, db, intelmq_conf, maintenance, store
+from threatsieve import app, backup, collectors, config, db, intelmq_conf, maintenance, scoring, store
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -199,6 +199,34 @@ class PruneTests(Base):
         self.prune()
         self.assertEqual(self.values(), {f"192.0.2.{n}" for n in range(1, 5)})
 
+    def test_sightings_expire_when_they_no_longer_count(self):
+        t = db.now()
+        with db.session() as con:
+            ids = {}
+            for type_, value in (("ip", "192.0.2.1"), ("cidr", "198.51.100.0/24"), ("md5", "0" * 32)):
+                ids[type_] = store.upsert_indicator(con, type_, value, t)
+                store.upsert_sighting(con, ids[type_], "firehol-level1", "attack", t, {})
+                store.upsert_sighting(con, ids[type_], "cins-army", "attack", t - 200 * DAY, {})
+                store.upsert_sighting(con, ids[type_], "enrich:otx", "attack", t - 400 * DAY, {"weight": 60})
+            store.rescore(con, list(ids.values()))
+            before = dict(con.execute("SELECT type, score FROM indicator").fetchall())
+        self.prune()
+        with db.session() as con:
+            left = {
+                k: {r[0] for r in con.execute("SELECT feed FROM sighting WHERE indicator_id=?", (i,))}
+                for k, i in ids.items()
+            }
+            after = dict(con.execute("SELECT type, score FROM indicator").fetchall())
+        self.assertEqual(left["ip"], {"firehol-level1"})  # 90 days
+        self.assertEqual(left["cidr"], {"firehol-level1", "cins-army"})  # fades slowly: 315 days
+        self.assertEqual(left["md5"], {"firehol-level1", "cins-army"})  # 365 days
+        self.assertLessEqual(abs(before["ip"] - after["ip"]), 1)  # nobody sees a jump
+        self.assertLess(after["md5"], before["md5"])  # rescored: the old lookup kept its full weight
+
+    def test_expiry_costs_less_than_one_point(self):
+        for type_, days in maintenance.KEEP_BY_TYPE.items():
+            self.assertLess(100 * scoring.freshness(type_, "tor-exits", 0, days * DAY), 1.01, type_)
+
     def test_no_backup_no_deletion(self):
         self.seen("192.0.2.4", "cins-army", 91)
         self.backup.side_effect = backup.BackupError("disk full")
@@ -210,6 +238,54 @@ class PruneTests(Base):
         self.seen("192.0.2.5", "cins-army", 1)
         self.prune()
         self.backup.assert_not_called()
+
+
+class CompactTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.path = config.VAR / "space.db"
+        self.addCleanup(self.path.unlink, missing_ok=True)
+        con = db.connect(self.path)
+        with con:
+            con.execute("CREATE TABLE x(a)")
+            con.executemany("INSERT INTO x VALUES(?)", [(b"x" * 1000,)] * 3000)
+        with con:
+            con.execute("DELETE FROM x WHERE rowid > 100")
+        con.close()
+        self.size = self.path.stat().st_size
+
+    def test_empty_space_is_returned_once(self):
+        with mock.patch.object(maintenance, "COMPACT_MIN", 1000):
+            self.assertTrue(maintenance.compact(self.path))
+            self.assertLess(self.path.stat().st_size, self.size / 10)
+            self.assertFalse(maintenance.compact(self.path))
+        with db.session(self.path) as con:
+            self.assertEqual(con.execute("SELECT count(*) FROM x").fetchone()[0], 100)
+
+    def test_a_little_empty_space_or_a_busy_file_is_left_alone(self):
+        self.assertFalse(maintenance.compact(self.path))  # under COMPACT_MIN
+        con = db.connect(self.path)
+        self.addCleanup(con.close)
+        con.execute("BEGIN IMMEDIATE")
+        with mock.patch.object(maintenance, "COMPACT_MIN", 1000), self.assertLogs("threatsieve.maintenance", "WARNING"):
+            self.assertFalse(maintenance.compact(self.path))
+
+    def test_a_big_prune_compacts_at_the_next_start(self):
+        for i in range(20):
+            self.seen(f"192.0.2.{i}", "cins-army", 500)
+        with mock.patch.object(maintenance, "BIG_PRUNE", 20):
+            maintenance._prune(lambda: None)
+        with mock.patch.object(maintenance, "compact", wraps=maintenance.compact) as m:
+            maintenance.before_start()
+            maintenance.before_start()
+        self.assertEqual([c.kwargs["force"] for c in m.call_args_list if c.kwargs], [True, False])
+
+    def test_old_download_files_are_removed(self):
+        cache = config.VAR / "cache"
+        cache.mkdir(exist_ok=True)
+        (cache / "tranco.bin").write_bytes(b"x")
+        maintenance.before_start()
+        self.assertEqual(list(cache.iterdir()), [])
 
 
 class MigrationTests(Base):

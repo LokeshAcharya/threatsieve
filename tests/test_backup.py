@@ -32,7 +32,6 @@ class BackupTests(unittest.TestCase):
             ("EVENTS_DB", self.var / "intelmq-events.db"),
             ("SETTINGS_FILE", self.var / "settings.json"),
             ("LOG_DIR", self.var / "log"),
-            ("CACHE_DIR", self.var / "cache"),
             ("INTELMQ_ROOT", self.var / "intelmq"),
         ):
             p = mock.patch.object(config, name, value)

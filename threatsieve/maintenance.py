@@ -8,13 +8,15 @@ Several missed runs count as one.
 from __future__ import annotations
 
 import logging
+import shutil
 import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import backup, db, store
+from . import backup, config, db, store
 from .feeds import ARCHIVE_FEEDS
+from .scoring import HALF_LIFE_DAYS
 
 log = logging.getLogger("threatsieve.maintenance")
 HOUR, DAY = 3600, 86400
@@ -23,13 +25,19 @@ START_DELAY = 20  # seconds: let the GUI load its first pages before background 
 RETRY_AFTER = 15 * 60  # after a failure, so a broken job does not run on every scheduler pass
 YIELD = 0.01  # pause between batches: lets the GUI thread run and other writers in
 
-KEEP_DAYS = 90  # drop an indicator when no feed has listed it for this long
+# A sighting is dropped when it no longer matters: after 7 half-lives it adds less than 1 point of 100.
+KEEP_DAYS = 90  # never less than this
+KEEP_DAYS_NO_DECAY = 365  # hashes keep their full weight, so they need a limit of their own
+KEEP_BY_TYPE = {t: max(KEEP_DAYS, 7 * half) for t, half in HALF_LIFE_DAYS.items()}
 # These sources deliver an item once and never list it again, and date it by the event, not by today. Their
 # items are kept this long after we received them (CIRCL's window is 365 days of events).
 KEEP_ARCHIVE_DAYS = 400
 BACKUP_MAX_AGE = 7 * DAY  # a prune that deletes indicators needs a backup at most this old
 AUTO_BACKUPS = 2
 DELETE_BATCH = 2000
+COMPACT_SHARE = 0.25  # rewrite a database file at start when at least this much of it is empty
+COMPACT_MIN = 8_000_000  # bytes
+BIG_PRUNE = 10_000  # rows; after deleting this many, compact at the next start
 
 
 class Stopped(Exception):
@@ -49,23 +57,25 @@ def _rescore(step) -> str:
     return f"{n} indicators changed"
 
 
-# An indicator can go when nothing has listed it recently and the user has not used it. Received
-# time counts, not event time: CIRCL sightings are dated up to a year back on the day they arrive.
-# "Recently" is measured from the feed's last good fetch, not from today: after a long break (or while a feed
-# is down) nothing was listed because nobody asked. A feed that never comes back expires after twice the time.
-_ARCHIVE = ",".join(f"'{f}'" for f in sorted(ARCHIVE_FEEDS))  # constants from feeds.py, not input
+# Retention goes by received time, not event time: CIRCL sightings are dated up to a year back on the day
+# they arrive. Age is measured from the feed's last good fetch, not from today: after a long break (or while a
+# feed is down) nothing was listed because nobody asked. A feed that never comes back gets KEEP_DAYS extra.
+# The SQL is built from constants in feeds.py and scoring.py, never from input.
+_ARCHIVE = ",".join(f"'{f}'" for f in sorted(ARCHIVE_FEEDS))
+_KEEP = f"""CASE WHEN s.feed IN ({_ARCHIVE}) THEN {KEEP_ARCHIVE_DAYS} ELSE CASE i.type
+    {" ".join(f"WHEN '{t}' THEN {d}" for t, d in KEEP_BY_TYPE.items())} ELSE {KEEP_DAYS_NO_DECAY} END END"""
 _CLOCK = f"""max(:now - {DAY} * {KEEP_DAYS},
     min(:now, coalesce((SELECT last_ok FROM feed_state WHERE feed = s.feed), :now)))"""  # noqa: S608 - fixed text
-_EXPIRED = f"""i.last_seen < :cut
-    AND NOT EXISTS (SELECT 1 FROM sighting s WHERE s.indicator_id = i.id
-                    AND (s.feed LIKE 'enrich:%'
-                         OR max(s.last_seen, coalesce(s.collected_at, :now))
-                            >= {_CLOCK} - {DAY} * CASE WHEN s.feed IN ({_ARCHIVE})
-                                                  THEN {KEEP_ARCHIVE_DAYS} ELSE {KEEP_DAYS} END))
-    AND NOT EXISTS (SELECT 1 FROM case_item x WHERE x.type = i.type AND x.value = i.value)
+_ALIVE = f"max(s.last_seen, coalesce(s.collected_at, :now)) >= {_CLOCK} - {DAY} * {_KEEP}"
+_UNUSED = """NOT EXISTS (SELECT 1 FROM case_item x WHERE x.type = i.type AND x.value = i.value)
     AND NOT EXISTS (SELECT 1 FROM note x WHERE x.type = i.type AND x.value = i.value)
     AND NOT EXISTS (SELECT 1 FROM watch x WHERE x.value = i.value)
-    AND NOT EXISTS (SELECT 1 FROM report_ioc x WHERE x.type = i.type AND x.value = i.value)"""  # noqa: S608 - fixed text
+    AND NOT EXISTS (SELECT 1 FROM report_ioc x WHERE x.type = i.type AND x.value = i.value)"""
+_DEAD_INDICATOR = f"""i.last_seen < :now - {DAY} * {KEEP_DAYS} AND {_UNUSED}
+    AND NOT EXISTS (SELECT 1 FROM sighting s WHERE s.indicator_id = i.id AND {_ALIVE})"""  # noqa: S608 - fixed text
+# Single old sightings of an indicator that other feeds still list.
+_DEAD_SIGHTINGS = f"""SELECT s.indicator_id, s.feed FROM sighting s JOIN indicator i ON i.id = s.indicator_id
+    WHERE NOT ({_ALIVE}) AND {_UNUSED}"""  # noqa: S608 - fixed text
 
 
 def ensure_backup() -> None:
@@ -75,29 +85,85 @@ def ensure_backup() -> None:
         backup.keep_newest("auto", AUTO_BACKUPS)
 
 
+def _batches(rows: list):
+    return (rows[k : k + DELETE_BATCH] for k in range(0, len(rows), DELETE_BATCH))
+
+
 def _prune(step) -> str:
     t = db.now()
-    limits = {"now": t, "cut": t - KEEP_DAYS * DAY}
     with db.session() as con:
         with con:
             con.execute("DELETE FROM enrichment WHERE fetched_at < ?", (t - 30 * DAY,))
             con.execute("DELETE FROM quota WHERE day < ?", (time.strftime("%Y-%m-%d", time.gmtime(t - 62 * DAY)),))
             store.prune_history(con)
         step()
-        ids = [r[0] for r in con.execute(f"SELECT id FROM indicator i WHERE {_EXPIRED}", limits)]  # noqa: S608 - fixed SQL
-        if ids:
+        now = {"now": t}
+        dead = [r[0] for r in con.execute(f"SELECT id FROM indicator i WHERE {_DEAD_INDICATOR}", now)]  # noqa: S608 - fixed SQL
+        if dead or con.execute(_DEAD_SIGHTINGS + " LIMIT 1", now).fetchone():
             ensure_backup()  # no backup, no deletion: an error here ends the job
         gone = 0
-        for k in range(0, len(ids), DELETE_BATCH):
+        for chunk in _batches(dead):
             with con:
                 # The condition is checked again: a page may have added the indicator to a case meanwhile.
-                for iid in ids[k : k + DELETE_BATCH]:
+                for iid in chunk:
                     gone += con.execute(
-                        f"DELETE FROM indicator AS i WHERE i.id = :id AND {_EXPIRED}",  # noqa: S608 - fixed SQL
-                        {**limits, "id": iid},
+                        f"DELETE FROM indicator AS i WHERE i.id = :id AND {_DEAD_INDICATOR}",  # noqa: S608 - fixed SQL
+                        {**now, "id": iid},
                     ).rowcount
             step()
-    return f"{gone} expired indicators removed"
+        old = [tuple(r) for r in con.execute(_DEAD_SIGHTINGS, now)]
+        for chunk in _batches(old):
+            with con:
+                con.executemany("DELETE FROM sighting WHERE indicator_id=? AND feed=?", chunk)
+                store.rescore(con, sorted({r[0] for r in chunk}))
+            step()
+        con.execute("PRAGMA optimize=0x10002")  # planner statistics for tables that changed a lot; bounded work
+        if gone + len(old) >= BIG_PRUNE:
+            # Scattered deletes leave pages half empty instead of free, so the free-page count does not show them.
+            with con:
+                db.set_meta(con, "compact", 1)
+    return f"{gone} expired indicators and {len(old)} old sightings removed"
+
+
+def compact(path, force: bool = False) -> bool:
+    """VACUUM a database file with much empty space. Only while nothing else uses it (before_start)."""
+    if not path.exists():
+        return False
+    con = sqlite3.connect(path, timeout=1, isolation_level=None)
+    try:
+        pages, free, size = (
+            con.execute(f"PRAGMA {p}").fetchone()[0] for p in ("page_count", "freelist_count", "page_size")
+        )
+        if not force and (free * size < COMPACT_MIN or free < pages * COMPACT_SHARE):
+            return False
+        # VACUUM writes a full copy, and in WAL mode a second one to the -wal file.
+        if shutil.disk_usage(path.parent).free < 2.5 * (pages - free) * size:
+            log.warning("not enough free disk space to compact %s", path.name)
+            return False
+        t0 = time.monotonic()
+        con.execute("VACUUM")
+        log.info("compacted %s: %.0f MB freed (%.1f s)", path.name, free * size / 1e6, time.monotonic() - t0)
+        return True
+    except sqlite3.OperationalError as exc:  # in use or no space: nothing is lost, the next start tries again
+        log.warning("could not compact %s: %s", path.name, exc)
+        return False
+    finally:
+        con.close()
+
+
+def before_start() -> None:
+    """Run by threatsieve.sh before IntelMQ and the GUI start, when nothing else has the files open."""
+    compact(config.EVENTS_DB)
+    if config.DB_PATH.exists():
+        with db.session() as con:
+            db.prepare(con)
+            wanted = db.get_meta(con, "compact") is not None
+        if compact(config.DB_PATH, force=wanted):
+            with db.session() as con:
+                con.execute("DELETE FROM meta WHERE key='compact'")
+    # Older versions kept every downloaded file and never read them again.
+    for f in (config.VAR / "cache").glob("*.bin"):
+        f.unlink(missing_ok=True)
 
 
 JOBS = (Job("prune", 6 * HOUR, _prune), Job("rescore", HOUR, _rescore))  # prune first: less to rescore

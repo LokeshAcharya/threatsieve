@@ -14,7 +14,6 @@ DB_PATH = VAR / "threatsieve.db"  # the tool's own database
 EVENTS_DB = VAR / "intelmq-events.db"  # IntelMQ writes raw events here
 INTELMQ_ROOT = VAR / "intelmq"  # INTELMQ_ROOT_DIR
 VALKEY_SOCKET = VAR / "valkey.sock"
-CACHE_DIR = VAR / "cache"  # downloaded feed files
 SETTINGS_FILE = VAR / "settings.json"
 
 
@@ -132,7 +131,7 @@ _lock = threading.Lock()
 
 
 def ensure_dirs() -> None:
-    for d in (VAR, LOG_DIR, CACHE_DIR, INTELMQ_ROOT):
+    for d in (VAR, LOG_DIR, INTELMQ_ROOT):
         d.mkdir(parents=True, exist_ok=True)
 
 
