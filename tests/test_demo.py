@@ -111,6 +111,9 @@ class DemoDataTests(unittest.TestCase):
         g = graph.layout({"type": "ip", "value": "198.51.100.23", "verdict": "malicious"}, groups, lambda t, v: v)
         hrefs = [n["href"] for n in g["nodes"][1:]]
         self.assertEqual(len(hrefs), len(set(hrefs)))
+        names = [graph.node_label_box(n) for n in g["nodes"][1:]]
+        for i, a in enumerate(names):  # nor one node's name on another's
+            self.assertFalse([b for b in names[i + 1 :] if graph._overlap(a, b, margin=0)])
         things = [(n["x"] - n["r"], n["y"] - n["r"], n["x"] + n["r"], n["y"] + n["r"]) for n in g["nodes"]]
         things += [graph.node_label_box(n) for n in g["nodes"][1:]]
         boxes = [lab["box"] for lab in g["labels"]]

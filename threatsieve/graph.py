@@ -150,6 +150,21 @@ LABEL_CHAR_PX, LABEL_LINE_PX, LABEL_WRAP = 7.0, 12, 17  # .graph .grp: 10px uppe
 NODE_CHAR_PX = 6.4  # .graph .lbl: 11.5px IBM Plex Sans
 
 
+def _stagger(nodes: list[dict]) -> None:
+    """Labels above or below neighbouring dots share a line and can run into each other: move the later one
+    outwards, a line at a time, until it is clear."""
+    boxes = [node_label_box(n) for n in nodes]
+    for i, n in enumerate(nodes):
+        if n["anchor"] != "middle":
+            continue
+        step = 14 if n["dy"] > 0 else -14
+        for _ in range(4):
+            if not any(_overlap(boxes[i], b, margin=0) for j, b in enumerate(boxes) if j != i):
+                break
+            n["dy"] += step
+            boxes[i] = node_label_box(n)
+
+
 def node_label_box(n: dict) -> tuple[float, float, float, float]:
     """Box of a node's text label, matching where indicator.html draws it (12 px beside the dot)."""
     w = len(n["short"]) * NODE_CHAR_PX
@@ -300,6 +315,7 @@ def layout(center: dict, groups: list[dict], url_for) -> dict:
                 )
                 edges.append({"x1": round(x, 1), "y1": round(y, 1), "x2": round(kx, 1), "y2": round(ky, 1), "hop": 2})
         a0 += span
+    _stagger(nodes[1:])
     # Group labels go last, so they can avoid every node, the centre and its label, and each other.
     center_label = nodes[0]["label"]
     taken = [(n["x"] - n["r"] - 2, n["y"] - n["r"] - 2, n["x"] + n["r"] + 2, n["y"] + n["r"] + 2) for n in nodes]
@@ -313,7 +329,8 @@ def layout(center: dict, groups: list[dict], url_for) -> dict:
         labels.append({"text": text, "lines": lines, "x": x, "y": y, "anchor": anchor, "box": box})
     xs = [n["x"] for n in nodes] or [0]
     ys = [n["y"] for n in nodes] or [0]
-    pad_x, pad_y = 190, 40
+    # room for the lowest and highest label: staggered ones sit further from their dot
+    pad_x, pad_y = 190, max([40, *(abs(n["dy"]) + 12 for n in nodes[1:])])
     return {
         "nodes": nodes,
         "edges": edges,

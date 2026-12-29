@@ -101,6 +101,24 @@ class GraphTests(unittest.TestCase):
         g = graph.layout({"type": "ip", "value": "10.9.9.9", "verdict": "low"}, groups, lambda t, v: "#")
         self.assertLessEqual(g["count"], graph.MAX_NODES + graph.PER_GROUP)
 
+    def test_long_names_do_not_overlap(self):
+        def hashes(count):
+            return [
+                {"type": "sha256", "value": f"{i:02x}" * 32, "score": 50, "verdict": "low"} for i in range(1, count + 1)
+            ]
+
+        report = {"kind": "report", "type": "report", "value": "r", "label": "Report", "children": hashes(3)}
+        for count, nodes in [(1, [report])] + [(n, hashes(n)) for n in range(2, 25)]:
+            groups = [{"rel": "same malware", "more": 0, "nodes": nodes}]
+            g = graph.layout({"type": "ip", "value": "192.0.2.1", "verdict": "low"}, groups, lambda t, v: v)
+            boxes = [graph.node_label_box(n) for n in g["nodes"][1:]]
+            _, top, _, height = g["box"]
+            with self.subTest(nodes=count):
+                for i, a in enumerate(boxes):
+                    self.assertFalse([b for b in boxes[i + 1 :] if graph._overlap(a, b, margin=0)])
+                    self.assertGreaterEqual(a[1], top)
+                    self.assertLessEqual(a[3], top + height)
+
     def test_each_indicator_is_drawn_once(self):
         def ip(v):
             return {"type": "ip", "value": v, "score": 80, "verdict": "malicious"}
