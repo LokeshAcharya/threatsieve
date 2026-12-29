@@ -19,7 +19,7 @@ db.init()
 intelmq_fetch.log.disabled = True
 
 HOUR = 3600
-ALL = [f.id for f in FEEDS if f.kind == "intelmq"]
+ALL = [f.id for f in FEEDS if f.kind == "intelmq" and f.enabled]
 DROP = "spamhaus-drop"  # every 12 hours
 
 

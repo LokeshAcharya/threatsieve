@@ -29,6 +29,12 @@ def feed_weight(feed_id: str, detail: dict | None = None) -> int:
     return 30
 
 
+def retired(feed_id: str) -> bool:
+    """Switched off in the catalog: old sightings stay stored but give no score and no tag."""
+    f = FEEDS_BY_ID.get(feed_id)
+    return f is not None and not f.enabled
+
+
 def freshness(type_: str, feed_id: str, last_seen: int, now: int) -> float:
     half = HALF_LIFE_DAYS.get(type_)
     if half is None:  # hashes, CVEs: never fade
@@ -65,6 +71,8 @@ def score(
     containing network/ASN (count at 60 %).  Returns (score, verdict, tags)."""
     parts, tags, strong = [], set(), 0
     for s in sightings:
+        if retired(s["feed"]):
+            continue
         detail = s["detail"] if isinstance(s["detail"], dict) else json.loads(s["detail"] or "{}")
         tags.add(s["category"])
         if detail.get("malware"):
@@ -76,6 +84,8 @@ def score(
             strong += 1
         parts.append(w * freshness(type_, s["feed"], s["last_seen"], now))
     for s in inherited or []:
+        if retired(s["feed"]):
+            continue
         detail = s["detail"] if isinstance(s["detail"], dict) else json.loads(s["detail"] or "{}")
         w = feed_weight(s["feed"], detail) * 0.6
         parts.append(w * freshness("cidr", s["feed"], s["last_seen"], now))

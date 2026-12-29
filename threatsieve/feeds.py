@@ -31,7 +31,7 @@ class Feed:
     homepage: str = ""
     note: str = ""
     needs_key: str = ""  # provider key name in config.PROVIDERS
-    enabled: bool = True
+    enabled: bool = True  # False: never collected, and stored sightings no longer count
     tags: tuple = field(default_factory=tuple)
 
 
@@ -232,7 +232,9 @@ FEEDS: list[Feed] = [
         12 * HOUR,
         "netlist",
         "https://iplists.firehol.org/",
-        "Aggregate of DROP, Feodo, DShield and others; bogons are ignored.",
+        "Off: it is DROP + Feodo + DShield, which are collected directly, plus unallocated space "
+        "(fullbogons), which is not a criminal network.",
+        enabled=False,
     ),
     Feed(
         "et-block",
@@ -245,6 +247,8 @@ FEEDS: list[Feed] = [
         12 * HOUR,
         "netlist",
         "https://rules.emergingthreats.net/",
+        "Off: it is built from DROP, DShield and abuse.ch, which are collected directly.",
+        enabled=False,
     ),
     Feed(
         "binarydefense",

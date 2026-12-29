@@ -176,7 +176,7 @@ def _indicators(s: _Seeder) -> None:
     s.sight("ip", "198.51.100.23", "feodo", 9, 0.2, malware="DemoLoader")
     s.sight("ip", "198.51.100.23", "ipsum", 8, 0.4, lists=4)
     s.sight("ip", "198.51.100.24", "feodo", 5, 0.5, malware="DemoLoader")
-    s.sight("ip", "198.51.100.24", "et-block", 5, 0.5)
+    s.sight("ip", "198.51.100.24", "binarydefense", 5, 0.5)
     s.sight("ip", "198.51.100.77", "feodo", 20, 11, malware="SampleRAT")  # an older C2 that went quiet
     # New today: a third C2 and a fresh phishing page on the same kit.
     s.sight("ip", "198.51.100.25", "feodo", 0.4, 0.1, malware="DemoLoader")
@@ -217,9 +217,7 @@ def _indicators(s: _Seeder) -> None:
 
     # A hijacked network block and a listed ASN.
     s.sight("cidr", "192.0.2.128/25", "spamhaus-drop", 40, 0.3)
-    s.sight("cidr", "192.0.2.128/25", "firehol-level1", 38, 0.3)
     s.sight("cidr", "192.0.2.64/27", "spamhaus-drop", 3, 0.3)
-    s.sight("cidr", "192.0.2.64/27", "firehol-level1", 3, 0.3)
     for ip in s.ips("192.0.2.128/25", 6):
         s.sight("ip", ip, "blocklistde-all", rng.uniform(1, 10), rng.uniform(0.1, 1))
     s.sight("asn", "AS64511", "spamhaus-asndrop", 60, 0.3)
@@ -236,7 +234,7 @@ def _indicators(s: _Seeder) -> None:
         s.sight(
             "ip",
             ip,
-            rng.choice(["cins-army", "binarydefense", "et-block", "blocklistde-all"]),
+            rng.choice(["cins-army", "binarydefense", "turris-greylist", "blocklistde-all"]),
             rng.uniform(1, 28),
             rng.uniform(0.1, 6),
         )

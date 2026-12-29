@@ -3,7 +3,7 @@
 {% block content %}
 <div class="head"><div><h1>Feeds</h1>
   <p>{{ counts.ok }} healthy{% for s in ['updating','error','partial','stale','unchanged','pending','nokey','disabled'] if counts[s] %} · {{ counts[s] }} {{ 'waiting for an API key' if s == 'nokey' else s }}{% endfor %}.
-  IntelMQ collects {{ rows|selectattr('feed.kind','equalto','intelmq')|list|length }} of them; this tool collects the rest.</p></div></div>
+  IntelMQ collects {{ rows|selectattr('feed.enabled')|selectattr('feed.kind','equalto','intelmq')|list|length }} of them; this tool collects the rest.</p></div></div>
 {% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
 {% if pending %}<div class="notice toast">{{ num(pending) }} events from IntelMQ are queued and will be merged within a minute.</div>{% endif %}
 <div class="tablewrap"><table>
@@ -22,7 +22,7 @@
     <td class="nowrap small muted">{{ (r.feed.interval // 3600) }} h</td>
     <td class="nowrap right">
       <form class="inline" method="post" action="/feeds/{{ r.feed.id }}/fetch"><button class="btn sm" {{ 'disabled' if not r.enabled }} title="Download now">Fetch</button></form>
-      <form class="inline" method="post" action="/feeds/{{ r.feed.id }}/toggle"><button class="btn sm">{{ 'Disable' if r.enabled else 'Enable' }}</button></form>
+      {% if r.feed.enabled %}<form class="inline" method="post" action="/feeds/{{ r.feed.id }}/toggle"><button class="btn sm">{{ 'Disable' if r.enabled else 'Enable' }}</button></form>{% endif %}
     </td></tr>{% endfor %}
   </tbody></table></div>
 <div class="grid g2" style="margin-top:16px">

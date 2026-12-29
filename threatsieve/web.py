@@ -691,7 +691,7 @@ def feeds_page(request: Request, msg: str = ""):
 
 @app.post("/feeds/{feed_id}/toggle")
 def feed_toggle(feed_id: str):
-    if feed_id in FEEDS_BY_ID:
+    if feed_id in FEEDS_BY_ID and FEEDS_BY_ID[feed_id].enabled:
         on = not next(r["enabled"] for r in health.feeds_overview() if r["feed"].id == feed_id)
         health.set_enabled(feed_id, on)
         return RedirectResponse(

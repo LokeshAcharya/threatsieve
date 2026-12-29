@@ -62,7 +62,7 @@ def build_runtime() -> dict:
     }
     used_parsers = set()
     for f in FEEDS:
-        if f.kind != "intelmq":
+        if f.kind != "intelmq" or not f.enabled:
             continue
         used_parsers.add(f.parser)
         rt[f"{f.id}-collector"] = {

@@ -114,7 +114,7 @@ def feeds_overview() -> list[dict]:
                 None,
             )
         if not enabled:
-            row.update(status="disabled", message="Turned off")
+            row.update(status="disabled", message="Turned off" if f.enabled else f.note)
         elif f.needs_key and not config.api_key(f.needs_key):
             row.update(
                 status="nokey",
@@ -171,6 +171,8 @@ def set_enabled(feed_id: str, enabled: bool) -> None:
     if config.DEMO:
         return
     f = FEEDS_BY_ID[feed_id]
+    if not f.enabled:  # switched off in the catalog
+        return
     with db.session() as con:
         con.execute(
             "INSERT INTO feed_state(feed,enabled) VALUES(?,?) ON CONFLICT(feed) DO UPDATE SET enabled=excluded.enabled",
@@ -184,6 +186,8 @@ def fetch_now(feed_id: str) -> str:
     if config.DEMO:
         return config.DEMO_OFF
     f = FEEDS_BY_ID[feed_id]
+    if not f.enabled:
+        return "not collected any more"
     if f.kind == "intelmq":
         return intelmq_fetch.start(feed_id)
     from . import collectors
