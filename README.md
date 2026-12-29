@@ -9,7 +9,7 @@ firewall, Pi-hole or MISP.
 
 ```
 ./threatsieve.sh          # installs on first run, starts everything, opens the GUI at http://127.0.0.1:8800
-./threatsieve.sh demo     # or try it first with made-up data: no feeds, no network, port 8801
+./threatsieve.sh demo     # or try it first with made-up data, port 8801: installs Python packages once, then no network
 ```
 
 ![Overview](docs/screenshots/overview.png)

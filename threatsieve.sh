@@ -98,15 +98,23 @@ install_valkey() {
   ok "Valkey built into $LOCAL/bin"
 }
 
-cmd_install() {
-  say "Installing into $ROOT"
-  command -v curl >/dev/null || die "curl is required"
+# Also false when an earlier install was interrupted before the packages were in.
+python_ready() { [[ -x $PY ]] && "$PY" -c 'import fastapi, httpx, intelmq' 2>/dev/null; }
+
+# Python and its packages only. That is all the demo and the tests need.
+install_python() {
   install_uv
   say "Python $PY_VERSION environment"
   uv python install "$PY_VERSION" >/dev/null
   [[ -x $PY ]] || uv venv --python "$PY_VERSION" "$VENV" >/dev/null
   uv pip install --python "$PY" -q -r requirements.txt
   ok "Python packages installed ($("$PY" -c 'import intelmq;print("IntelMQ",intelmq.__version__)' 2>/dev/null))"
+}
+
+cmd_install() {
+  say "Installing into $ROOT"
+  command -v curl >/dev/null || die "curl is required"
+  install_python
   install_valkey
   mkdir -p "$VAR" "$LOG"
   "$PY" -m threatsieve.cli init >/dev/null && ok "Databases and IntelMQ configuration ready"
@@ -240,7 +248,7 @@ cleanup() {
 }
 
 cmd_run() {
-  [[ -x $PY ]] && find_valkey >/dev/null || { say "First start: running the installer"; cmd_install; }
+  python_ready && find_valkey >/dev/null || { say "First start: running the installer"; cmd_install; }
   mkdir -p "$VAR" "$LOG"
   if gui_up; then ok "Already running"; open_gui; exit 0; fi
   if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then
@@ -314,7 +322,7 @@ cmd_logs() { touch "$LOG/threatsieve.log"; exec tail -n 40 -F "$LOG/threatsieve.
 cmd_demo() {
   # Made-up data in its own folder; never touches var/threatsieve.db. Feeds, lookups and the
   # certificate watch are off, so nothing is downloaded or sent anywhere.
-  [[ -x $PY ]] || die "Not installed yet; run ./threatsieve.sh install"
+  python_ready || { say "First start: installing the Python packages (the only download the demo needs)"; install_python; }
   local dvar="$VAR/demo" dport="${THREATSIEVE_DEMO_PORT:-8801}" pid
   URL="http://127.0.0.1:$dport"
   gui_up && die "Something already answers on port $dport. Stop it, or use THREATSIEVE_DEMO_PORT=8802 ./threatsieve.sh demo"
@@ -356,7 +364,7 @@ case "${1:-run}" in
   desktop) cmd_desktop ;;
   certstream) cmd_certstream ;;
   demo) cmd_demo ;;
-  test) [[ -x $VENV/bin/python ]] || die "Not installed yet; run ./threatsieve.sh install"; cd "$ROOT" && exec "$VENV/bin/python" -m unittest discover -s tests -v ;;
+  test) python_ready || install_python; cd "$ROOT" && exec "$PY" -m unittest discover -s tests -v ;;
   -h|--help|help) sed -n '2,/^set -euo/{/^#/p}' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "Unknown command '$1'. Try ./threatsieve.sh help" ;;
 esac
