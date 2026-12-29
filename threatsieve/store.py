@@ -24,14 +24,32 @@ def upsert_indicator(con: sqlite3.Connection, type_: str, value: str, seen: int)
     return row[0]
 
 
-def upsert_sighting(con, indicator_id: int, feed: str, category: str, seen: int, detail: dict) -> None:
+def upsert_sighting(
+    con, indicator_id: int, feed: str, category: str, seen: int, detail: dict, collected: int | None = None
+) -> None:
+    """Three different times:
+    seen       when the source says the indicator was active: the event or article date, or the fetch time
+               for lists that only say "on the list now". Drives first/last seen and score decay.
+    collected  when this tool received it. Drives retention only. Pass it whenever `seen` is not the
+               fetch time (CIRCL events, blog articles).
+    detail["source_time"]  what the provider printed next to the entry, unchanged, for display.
+    """
     con.execute(
-        """INSERT INTO sighting(indicator_id,feed,category,first_seen,last_seen,times_seen,detail)
-           VALUES(?,?,?,?,?,1,?)
+        """INSERT INTO sighting(indicator_id,feed,category,first_seen,last_seen,times_seen,detail,collected_at)
+           VALUES(?,?,?,?,?,1,?,?)
            ON CONFLICT(indicator_id,feed) DO UPDATE SET
              last_seen=max(last_seen, excluded.last_seen), times_seen=times_seen+1,
-             category=excluded.category, detail=excluded.detail""",
-        (indicator_id, feed, category, seen, seen, json.dumps(detail, separators=(",", ":"))),
+             category=excluded.category, detail=excluded.detail,
+             collected_at=max(coalesce(collected_at, 0), excluded.collected_at)""",
+        (
+            indicator_id,
+            feed,
+            category,
+            seen,
+            seen,
+            json.dumps(detail, separators=(",", ":")),
+            seen if collected is None else collected,
+        ),
     )
 
 
@@ -110,8 +128,12 @@ def prune_history(con) -> int:
     return con.execute("DELETE FROM score_history WHERE ts < ?", (cut,)).rowcount
 
 
-def rescore(con, ids: list[int] | None = None, batch: int = 5000, now: int | None = None) -> int:
-    """Recompute score/verdict/tags. ids=None → all indicators (applies time decay)."""
+def rescore(con, ids: list[int] | None = None, now: int | None = None, step=None) -> int:
+    """Recompute score/verdict/tags. ids=None → all indicators (applies time decay).
+
+    now:  the time freshness is measured at (default: the current time).
+    step: called after each batch, which is then committed. Use it for long runs, so that other writers
+    (a note, a case) do not wait for the whole run. Without it the caller's transaction stays open."""
     extra = config.load_settings().get("allowlist_extra", [])
     t = now or _now()
     changed = 0
@@ -168,6 +190,9 @@ def rescore(con, ids: list[int] | None = None, batch: int = 5000, now: int | Non
         if len(chunk) >= 900:  # SQLite parameter limit friendly
             flush(chunk)
             chunk = []
+            if step:
+                con.commit()
+                step()
     if chunk:
         flush(chunk)
     return changed

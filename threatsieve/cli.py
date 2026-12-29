@@ -113,6 +113,8 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 1
     cmd, rest = argv[0], argv[1:]
+    if cmd in ("collect", "aggregate", "rescore"):
+        db.init()  # these write: make sure an older database has the current tables
     if cmd == "init":
         cmd_init()
     elif cmd == "lookup" and rest:

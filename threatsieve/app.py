@@ -9,7 +9,7 @@ import time
 
 import uvicorn
 
-from . import aggregator, collectors, config, db, store
+from . import aggregator, collectors, config, db, maintenance
 from .feeds import FEEDS
 
 log = logging.getLogger("threatsieve")
@@ -28,8 +28,7 @@ def setup_logging() -> None:
 
 def scheduler() -> None:
     """One thread does all background writes, so SQLite never has two background writers."""
-    last_rescore = time.monotonic()
-    last_prune = 0.0
+    started = time.monotonic()
     # Reference data first: the GUI needs ASN data and allowlists early.
     order = ["iptoasn", "tranco", "umbrella", "cisa-kev", "tor-exits", "spamhaus-asndrop", "ipsum"]
     native = [f.id for f in FEEDS if f.kind == "native"]
@@ -37,6 +36,8 @@ def scheduler() -> None:
     while not _stop.is_set():
         try:
             aggregator.run_once()
+            if time.monotonic() - started > maintenance.START_DELAY:
+                maintenance.run_due(_stop)
             with db.session() as con:
                 due = [f for f in native if collectors.due(con, f)]
             for fid in due:
@@ -44,32 +45,11 @@ def scheduler() -> None:
                     break
                 collectors.run(fid)
                 aggregator.run_once()  # keep IntelMQ's queue moving between big downloads
-            if time.monotonic() - last_rescore > 3600:
-                with db.session() as con:
-                    n = store.rescore(con)
-                log.info("hourly rescore: %s indicators changed", n)
-                last_rescore = time.monotonic()
-            if time.monotonic() - last_prune > 6 * 3600:
-                _prune()
-                last_prune = time.monotonic()
+                if time.monotonic() - started > maintenance.START_DELAY:
+                    maintenance.run_due(_stop)  # a first run downloads for minutes; do not wait for the end
         except Exception:
             log.exception("scheduler error")
         _stop.wait(15)
-
-
-def _prune() -> None:
-    """Drop data nobody will need: stale enrichment cache, indicators unseen for 90 days with score 0."""
-    t = db.now()
-    with db.session() as con:
-        con.execute("DELETE FROM enrichment WHERE fetched_at < ?", (t - 30 * 86400,))
-        con.execute("DELETE FROM quota WHERE day < ?", (time.strftime("%Y-%m-%d", time.gmtime(t - 62 * 86400)),))
-        con.execute(
-            """DELETE FROM indicator WHERE last_seen < ? AND id NOT IN
-                       (SELECT indicator_id FROM sighting WHERE feed LIKE 'enrich:%')""",
-            (t - 90 * 86400,),
-        )
-        store.prune_history(con)
-    log.info("pruned old data")
 
 
 def main() -> None:

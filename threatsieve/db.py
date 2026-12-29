@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS sighting (
     last_seen    INTEGER NOT NULL,
     times_seen   INTEGER NOT NULL DEFAULT 1,
     detail       TEXT NOT NULL DEFAULT '{}',
+    collected_at INTEGER,               -- when this tool last received it (last_seen can be an event date)
     PRIMARY KEY (indicator_id, feed)
 );
 CREATE INDEX IF NOT EXISTS idx_sight_feed ON sighting(feed, first_seen);
@@ -229,10 +230,29 @@ def session(path: Path = config.DB_PATH):
         con.close()
 
 
+def prepare(con) -> None:
+    """Create missing tables and bring an older database up to date. Safe to run on every start."""
+    con.executescript(SCHEMA)
+    if "collected_at" not in {r[1] for r in con.execute("PRAGMA table_info(sighting)")}:
+        con.execute("ALTER TABLE sighting ADD COLUMN collected_at INTEGER")
+    if con.execute("SELECT 1 FROM sighting WHERE collected_at IS NULL LIMIT 1").fetchone():
+        # Rows from before the column existed (or written by an older version after a downgrade). Lists were
+        # stored with the fetch time. For archive feeds it is unknown: count from today, which only keeps more.
+        from .feeds import ARCHIVE_FEEDS
+
+        marks = ",".join("?" * len(ARCHIVE_FEEDS))
+        con.execute(
+            f"""UPDATE sighting SET collected_at = CASE WHEN feed IN ({marks}) THEN ? ELSE last_seen END
+                WHERE collected_at IS NULL""",  # noqa: S608 - bound params only
+            (*ARCHIVE_FEEDS, now()),
+        )
+    con.commit()
+
+
 def init() -> None:
     config.ensure_dirs()
     with session() as con:
-        con.executescript(SCHEMA)
+        prepare(con)
         if get_meta(con, "history_since") is None:  # verdict timeline starts when this table appeared
             set_meta(con, "history_since", str(now()))
     init_events_db()
@@ -249,7 +269,7 @@ def disabled_feeds() -> set[str]:
     if not config.DB_PATH.exists():
         return set()
     with session() as con:
-        con.executescript(SCHEMA)
+        prepare(con)
         return {r[0] for r in con.execute("SELECT feed FROM feed_state WHERE enabled=0")}
 
 

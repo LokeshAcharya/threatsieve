@@ -472,6 +472,9 @@ FEEDS: list[Feed] = [
 ]
 
 FEEDS_BY_ID = {f.id: f for f in FEEDS}
+# Sources that deliver an item once instead of listing it on every fetch. "Not seen lately" says nothing
+# about them, so retention counts from the day an item was received (see maintenance.py).
+ARCHIVE_FEEDS = frozenset({"circl-osint", "blog-reports", "otx-pulses", "ct-watch"})
 # IntelMQ events carry feed.name; we set it to the feed id so events map straight back here.
 
 CATEGORY_LABELS = {

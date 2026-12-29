@@ -298,7 +298,7 @@ def run(con) -> tuple[int, str | None, bytes]:
                 if t == "cve":
                     continue
                 iid = store.upsert_indicator(con, t, v, published)
-                store.upsert_sighting(con, iid, "blog-reports", "malware", published, detail)
+                store.upsert_sighting(con, iid, "blog-reports", "malware", published, detail, collected=db.now())
                 ids.append(iid)
             store.rescore(con, ids)
             total += len(found)
@@ -489,7 +489,7 @@ def rescan(con) -> dict:
             con.execute("INSERT OR IGNORE INTO report_ioc(report_id, type, value) VALUES(?,?,?)", (row["id"], t, v))
             if t != "cve":
                 iid = store.upsert_indicator(con, t, v, row["published"])
-                store.upsert_sighting(con, iid, "blog-reports", "malware", row["published"], detail)
+                store.upsert_sighting(con, iid, "blog-reports", "malware", row["published"], detail, collected=db.now())
                 touched.add(iid)
         con.execute(
             "UPDATE report SET ioc_count=?, attack=? WHERE id=?",

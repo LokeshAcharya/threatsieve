@@ -491,7 +491,7 @@ def _circl_run(con) -> tuple[int, str | None, bytes]:
                 if not res or (res[0] == "ip" and not store.ioc.is_public_ip(res[1])):
                     continue
                 iid = store.upsert_indicator(con, res[0], res[1], ts)
-                store.upsert_sighting(con, iid, "circl-osint", "malware", ts, detail)
+                store.upsert_sighting(con, iid, "circl-osint", "malware", ts, detail, collected=db.now())
                 ids.append(iid)
         newest = max(newest, ts)
     with con:
