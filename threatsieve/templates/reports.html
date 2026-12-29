@@ -22,7 +22,7 @@
   <article class="report">
     <div class="date">{{ utc(r.published)[:10] }}</div>
     <div>
-      <h3><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a></h3>
+      <h3><a href="{{ r.link|weblink }}" target="_blank" rel="noopener">{{ r.title }}</a></h3>
       <div class="src">{{ source_names.get(r.source, r.source) }}</div>
       {% if r.techniques %}<div class="row" style="gap:4px;margin-top:8px">{% for t in r.techniques[:5] %}
         <a class="pill attack" href="{{ t.url }}" target="_blank" rel="noopener" title="{{ t.name }} · {{ t.tactics|replace(',', ', ') }}">{{ t.id }}</a>{% endfor %}

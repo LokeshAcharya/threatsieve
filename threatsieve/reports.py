@@ -246,6 +246,7 @@ def run(con) -> tuple[int, str | None, bytes]:
             if isinstance(items, Exception):
                 errors.append(f"{src[1]}: {type(items).__name__}")
                 continue
+            items = [{**i, "link": ioc.web_link(i["link"])} for i in items]  # http(s) only, never javascript:
             fresh = [i for i in items if i["link"] and i["link"] not in known][:MAX_NEW_PER_SOURCE]
             todo += [(src, i) for i in fresh]
 

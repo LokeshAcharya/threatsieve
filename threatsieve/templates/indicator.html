@@ -106,7 +106,7 @@
     {% if in_reports %}
     <h3 style="margin:16px 0 6px">Mentioned in threat reports</h3>
     <ul class="plain small">{% for r in in_reports %}
-      <li><a href="{{ r.link }}" target="_blank" rel="noopener">{{ r.title }}</a> <span class="faint">· {{ source_names.get(r.source, r.source) }} · {{ utc(r.published)[:10] }}</span></li>{% endfor %}</ul>
+      <li><a href="{{ r.link|weblink }}" target="_blank" rel="noopener">{{ r.title }}</a> <span class="faint">· {{ source_names.get(r.source, r.source) }} · {{ utc(r.published)[:10] }}</span></li>{% endfor %}</ul>
     {% endif %}
     </div>
   </section>

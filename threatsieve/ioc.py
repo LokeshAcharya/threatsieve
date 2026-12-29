@@ -185,6 +185,15 @@ def url_host(url: str) -> str | None:
         return None
 
 
+def web_link(url: str | None) -> str:
+    """The address if it is a plain web link, else "". Feeds may send "javascript:"; escaping keeps it."""
+    try:
+        p = urlsplit((url or "").strip())
+    except ValueError:
+        return ""
+    return p.geturl() if p.scheme in ("http", "https") and p.hostname else ""
+
+
 def is_public_ip(v: str) -> bool:
     try:
         return ipaddress.ip_address(v).is_global

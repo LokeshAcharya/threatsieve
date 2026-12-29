@@ -25,7 +25,7 @@
   {% else %}<span style="color:var(--mal)">{{ c.error or 'The lookup failed.' }}</span>{% endif %}
   </div>
   <div class="acts">
-    {% if c.link and c.state != 'local' %}<a href="{{ c.link }}" target="_blank" rel="noopener">Open ↗</a>{% endif %}
+    {% if c.link and c.state != 'local' %}<a href="{{ c.link|weblink }}" target="_blank" rel="noopener">Open ↗</a>{% endif %}
     {% if c.state == 'local' %}
     {% elif c.state != 'nokey' %}
     <button class="btn sm ghost" title="Refresh ({{ left }} left this {{ qperiod(p) }})" aria-label="Refresh" hx-post="/enrich/{{ p.id }}/{{ type_ }}/{{ value|urlencode }}?refresh=1" hx-target="#card-{{ p.id }}" hx-swap="outerHTML">

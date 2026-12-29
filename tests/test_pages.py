@@ -12,7 +12,7 @@ if "THREATSIEVE_VAR" not in os.environ:
 
 from fastapi.testclient import TestClient
 
-from threatsieve import config, db, enrich, web
+from threatsieve import config, db, enrich, ioc, reports, web
 
 assert "threatsieve-test-" in str(config.VAR), "tests must not run against the real var/ folder"
 db.init()
@@ -71,6 +71,76 @@ class LookupTests(unittest.TestCase):
                 other = self.client.get("/i/ip/192.0.2.9", headers={**link, "Sec-Fetch-Site": site})
                 self.assertEqual(other.status_code, 200)
                 self.assertNotRegex(other.text, auto)
+
+
+class LinkTests(unittest.TestCase):
+    BAD = (
+        "javascript:alert(1)",
+        " JavaScript:alert(1)",
+        "java\nscript:alert(1)",
+        "data:text/html,x",
+        "//x.example",
+        "",
+    )
+
+    def tearDown(self):
+        with db.session() as con:
+            con.execute("DELETE FROM report WHERE title='link test'")
+
+    def test_only_web_links_pass(self):
+        self.assertEqual(ioc.web_link("https://blog.example.com/a?b=1#c"), "https://blog.example.com/a?b=1#c")
+        for bad in (*self.BAD, None, "http://[bad", "https:///x"):
+            with self.subTest(bad):
+                self.assertEqual(ioc.web_link(bad), "")
+
+    def test_a_stored_script_link_is_not_shown(self):
+        with db.session() as con:
+            rid = con.execute(
+                "INSERT INTO report(source, title, link, published, fetched_at, ioc_count, attack) "
+                "VALUES('sans','link test','javascript:alert(1)',?,?,1,'[]') RETURNING id",
+                (db.now(), db.now()),
+            ).fetchone()[0]
+            con.execute("INSERT INTO report_ioc(report_id, type, value) VALUES(?,'ip','192.0.2.44')", (rid,))
+        client = TestClient(web.app, base_url=OWN)
+        for path in ("/reports", "/i/ip/192.0.2.44"):
+            with self.subTest(path):
+                page = client.get(path).text
+                self.assertIn("link test", page)
+                self.assertNotIn("javascript:", page)
+
+    def test_the_collector_skips_script_links(self):
+        items = b"".join(
+            b"<item><title>link test</title><link>%s</link><description>x</description></item>" % link
+            for link in (b"javascript:alert(1)", b"https://blog.example.com/new")
+        )
+        rss = b'<rss version="2.0"><channel>' + items + b"</channel></rss>"
+        real = reports.httpx.Client
+        transport = reports.httpx.MockTransport(lambda request: reports.httpx.Response(200, content=rss))
+        with (
+            mock.patch.object(reports.httpx, "Client", lambda **kw: real(transport=transport, **kw)),
+            mock.patch.object(reports, "SOURCES", [("sans", "Test", "https://blog.example.com/feed", False)]),
+            db.session() as con,
+        ):
+            reports.run(con)
+            links = [r[0] for r in con.execute("SELECT link FROM report WHERE title='link test'")]
+        self.assertEqual(links, ["https://blog.example.com/new"])
+
+
+class RedirectTests(unittest.TestCase):
+    def tearDown(self):
+        with db.session() as con:
+            con.execute("DELETE FROM watch WHERE value='192.0.2.45'")
+        config.SETTINGS_FILE.unlink(missing_ok=True)
+
+    def test_back_stays_on_this_site(self):
+        client = TestClient(web.app, base_url=OWN, follow_redirects=False)
+        for path in ("/watchlist/add", "/allowlist/add", "/notes/999999/delete"):
+            for back in ("https://evil.example/", "//evil.example/", "/\\evil.example/", "javascript:alert(1)"):
+                with self.subTest(path=path, back=back):
+                    r = client.post(path, data={"value": "192.0.2.45", "back": back})
+                    self.assertEqual(r.headers["location"].removesuffix("#notes"), "/")
+            r = client.post(path, data={"value": "192.0.2.45", "back": "/i/ip/192.0.2.45"})
+            self.assertEqual(r.headers["location"].removesuffix("#notes"), "/i/ip/192.0.2.45")
 
 
 if __name__ == "__main__":

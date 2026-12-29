@@ -86,6 +86,7 @@ tpl.env.globals.update(
     defang=ioc.defang,
 )
 tpl.env.filters["fromjson"] = lambda s: json.loads(s) if isinstance(s, str) else (s or [])
+tpl.env.filters["weblink"] = ioc.web_link  # for every href that comes from a feed or a provider
 tpl.env.globals["qperiod"] = enrich.quota_period
 
 
@@ -771,7 +772,8 @@ def note_delete(note_id: int, back: str = Form("/")):
 
 
 def _safe_back(back: str) -> str:
-    return back if back.startswith("/") and not back.startswith("//") else "/"
+    """Only a path on this site: "//evil.example" and "/\\evil.example" mean another host to a browser."""
+    return back if back.startswith("/") and back[1:2] not in ("/", "\\") else "/"
 
 
 # ---------- cases ----------
@@ -1075,8 +1077,8 @@ def watch_add(value: str = Form(...), note: str = Form(""), back: str = Form("")
         added.append(v)
     _watch_cache["t"] = 0
     msg = f"Watching {', '.join(added)}" if added else "Nothing recognised to watch"
-    if back.startswith("/"):
-        return RedirectResponse(back, status_code=303)
+    if back:
+        return RedirectResponse(_safe_back(back), status_code=303)
     return RedirectResponse("/watchlist?msg=" + quote(msg), status_code=303)
 
 
@@ -1193,7 +1195,7 @@ def allow_add(value: str = Form(...), back: str = Form("/")):
             for r in con.execute("SELECT id FROM indicator WHERE value=? OR host=? OR host LIKE ?", (v, v, "%." + v))
         ]
         store.rescore(con, ids)
-    return RedirectResponse(back, status_code=303)
+    return RedirectResponse(_safe_back(back), status_code=303)
 
 
 # ---------- JSON API (used by the CLI) ----------

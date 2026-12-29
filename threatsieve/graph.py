@@ -129,7 +129,7 @@ def neighbours(con, type_: str, value: str) -> list[dict]:
             {
                 "kind": "report",
                 "label": r["title"],
-                "href": r["link"],
+                "href": ioc.web_link(r["link"]) or "/reports",
                 "verdict": "context",
                 "children": [dict(k) for k in kids],
             }
