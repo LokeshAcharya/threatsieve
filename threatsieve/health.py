@@ -84,6 +84,9 @@ def feeds_overview() -> list[dict]:
             )
         }
         first = {r[0]: r[1] for r in con.execute("SELECT feed, min(first_seen) FROM sighting GROUP BY feed")}
+        partial = {
+            r[0][8:]: r[1] for r in con.execute("SELECT key, value FROM meta WHERE key LIKE 'partial:%'") if r[1]
+        }
         notes = {r[0][5:]: r[1] for r in con.execute("SELECT key, value FROM meta WHERE key LIKE 'note:%'") if r[1]}
     out = []
     for f in FEEDS:
@@ -120,6 +123,8 @@ def feeds_overview() -> list[dict]:
             row.update(status="updating", message=f"Fetching after a break (last data {(t - last_ok) // 3600} h ago)")
         elif overdue(f, last_ok, t):
             row.update(status="stale", message=f"No data for {(t - last_ok) // 3600} h")
+        elif partial.get(f.id):
+            row.update(status="partial", message=partial[f.id])
         elif (
             f.kind == "native"
             and f.category not in ("allowlist", "reference")
@@ -180,6 +185,4 @@ def fetch_now(feed_id: str) -> str:
         return "restarted collector" if r.returncode == 0 else (r.stdout or r.stderr)[-200:]
     from . import collectors
 
-    with db.session() as con:
-        con.execute("UPDATE feed_state SET last_fetch=0 WHERE feed=?", (feed_id,))
     return collectors.run(feed_id, force=True).get("status", "")

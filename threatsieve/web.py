@@ -22,6 +22,7 @@ from . import (
     __version__,
     aggregator,
     cases,
+    collectors,
     config,
     db,
     demo,
@@ -683,7 +684,7 @@ def feeds_page(request: Request, msg: str = ""):
     rows = health.feeds_overview()
     counts = {
         s: sum(1 for r in rows if r["status"] == s)
-        for s in ("ok", "updating", "pending", "stale", "error", "unchanged", "nokey", "disabled")
+        for s in ("ok", "updating", "pending", "stale", "error", "partial", "unchanged", "nokey", "disabled")
     }
     return page(request, "feeds.html", rows=rows, counts=counts, msg=msg, pending=aggregator.pending_events())
 
@@ -1149,8 +1150,8 @@ async def settings_save(request: Request):
                                ON CONFLICT(feed) DO UPDATE SET last_fetch=0, last_error=NULL""",
                     (fid,),
                 )
-                db.set_meta(con, f"etag:{fid}", "")
-            con.execute("DELETE FROM enrichment WHERE ok=0")
+                collectors.forget_version(con, fid)
+        enrich.forget_failures()
     with db.session() as con:
         store.rescore(
             con,
@@ -1237,7 +1238,7 @@ def catchup_partial(request: Request, shown: int = 0):
 @app.get("/partials/status", response_class=HTMLResponse)
 def status_partial(request: Request):
     rows = health.feeds_overview()
-    bad = sum(1 for r in rows if r["status"] in ("error", "stale"))
+    bad = sum(1 for r in rows if r["status"] in ("error", "stale", "partial"))
     return tpl.TemplateResponse(
         request,
         "_status.html",

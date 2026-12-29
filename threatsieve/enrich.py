@@ -14,6 +14,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -197,6 +198,42 @@ def _burst_wait(p: Provider) -> int:
     return 0
 
 
+# ---------- failed lookups ----------
+# Kept in memory, for minutes: opening a page three times must not spend three lookups on the same error.
+# Not in the enrichment table, where an error would overwrite an older good answer.
+FAILED_FOR = 5 * 60
+MAX_WAIT = 24 * HOUR
+_failed: dict[tuple, tuple[float, dict]] = {}  # (provider, type, value) -> until, result
+_paused: dict[str, float] = {}  # provider -> until (it answered 429 or 503 with Retry-After)
+
+
+def forget_failures() -> None:
+    """After a settings change: a new key may work."""
+    _failed.clear()
+    _paused.clear()
+
+
+def _retry_after(value: str | None, default: int = FAILED_FOR) -> int:
+    """Seconds from a Retry-After header, which holds seconds or an HTTP date (RFC 9110, 10.2.3)."""
+    text = (value or "").strip()
+    if text.isdigit():
+        secs = int(text)
+    else:
+        try:
+            secs = int(parsedate_to_datetime(text).timestamp() - time.time())
+        except (TypeError, ValueError):
+            secs = default
+    return max(30, min(secs, MAX_WAIT))
+
+
+def _remember_failure(p: Provider, type_: str, value: str, result: dict) -> dict:
+    now = time.monotonic()
+    for k in [k for k, (until, _) in _failed.items() if until <= now]:
+        del _failed[k]
+    _failed[(p.id, type_, value)] = (now + FAILED_FOR, result)
+    return result
+
+
 # ---------- cache ----------
 def cached(con, p: Provider, type_: str, value: str) -> dict | None:
     row = con.execute(
@@ -371,6 +408,14 @@ def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
         key = key_for(p)
         if p.key == "required" and not key:
             return {"state": "nokey", "data": {}, "fetched_at": None}
+        # A click on "Refresh" (force) may repeat a failed lookup, but not one the provider told us to hold back.
+        pause = _paused.get(p.id, 0) - time.monotonic()
+        if pause > 0:
+            text = f"{p.label} asked us to wait. Try again in {max(1, round(pause / 60))} min."
+            return {"state": "error", "data": {"_error": text}, "fetched_at": None}
+        until, failure = _failed.get((p.id, type_, value), (0, {}))
+        if until > time.monotonic() and not force:
+            return failure
         if quota_left(con, p) <= 0:
             if c:
                 return {"state": c["data"].get("_state", "ok"), **c, "stale_quota": True}
@@ -384,10 +429,18 @@ def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
             }
         _spend(con, p)
         try:
-            with httpx.Client(timeout=20, headers={"User-Agent": UA}, follow_redirects=True) as client:
+            answers: list[httpx.Response] = []
+            hooks = {"response": [answers.append]}
+            with httpx.Client(
+                timeout=20, headers={"User-Agent": UA}, follow_redirects=True, event_hooks=hooks
+            ) as client:
                 status, data = _call(p, type_, value, key, client)
         except httpx.HTTPError as exc:
-            return {"state": "error", "data": {"_error": f"{type(exc).__name__}: {exc}"[:200]}, "fetched_at": None}
+            text = f"{type(exc).__name__}: {exc}"[:200]
+            return _remember_failure(p, type_, value, {"state": "error", "data": {"_error": text}, "fetched_at": None})
+        wait_header = answers[-1].headers.get("retry-after") if answers else None
+        if status == 429 or (status == 503 and wait_header):
+            _paused[p.id] = time.monotonic() + _retry_after(wait_header)
         if status == 200:
             state = "ok"
             if p.id in ("threatfox", "urlhaus", "malwarebazaar") and data.get("query_status") not in ("ok",):
@@ -411,7 +464,11 @@ def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
         if state in ("ok", "notfound"):
             _save(con, p, type_, value, True, data)
             _apply_score(con, p, type_, value, data, state)
-        return {"state": state, "data": data, "fetched_at": db.now(), "fresh": True}
+        result = {"state": state, "data": data, "fetched_at": db.now(), "fresh": True}
+        if state == "error":
+            return _remember_failure(p, type_, value, result)
+        _failed.pop((p.id, type_, value), None)
+        return result
     finally:
         con.close()
 

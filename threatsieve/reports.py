@@ -23,7 +23,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from . import db, ioc, store, warninglists
+from . import db, ioc, retry, store, warninglists
 
 log = logging.getLogger("threatsieve.reports")
 UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
@@ -219,7 +219,7 @@ def _title(t: str) -> str:
     return " ".join(t.split())
 
 
-def run(con) -> tuple[int, str | None, bytes]:
+def run(con) -> tuple[int, str | None, bytes, str]:
     """Collector entry point (registered in collectors.CUSTOM as 'blog-reports')."""
     known = {r[0] for r in con.execute("SELECT link FROM report")}
     allow_cache: dict[str, bool] = {}
@@ -236,7 +236,10 @@ def run(con) -> tuple[int, str | None, bytes]:
             try:
                 r = client.get(src[2])
                 r.raise_for_status()
-                return src, list(_items(r.content))
+                items = list(_items(r.content))
+                if not items:
+                    raise ValueError("no entries")
+                return src, items
             except Exception as exc:  # noqa: BLE001 - one bad feed must not stop the others
                 return src, exc
 
@@ -249,24 +252,32 @@ def run(con) -> tuple[int, str | None, bytes]:
             items = [{**i, "link": ioc.web_link(i["link"])} for i in items]  # http(s) only, never javascript:
             fresh = [i for i in items if i["link"] and i["link"] not in known][:MAX_NEW_PER_SOURCE]
             todo += [(src, i) for i in fresh]
+            known.update(i["link"] for i in fresh)  # two blogs can link to the same article
+        if len(errors) == len(SOURCES):
+            raise RuntimeError("no blog could be read: " + ", ".join(errors))
+        by_id = {s[0]: s for s in SOURCES}
+        again = [d for d in retry.due(con, "blog-reports", 20) if d["source"] in by_id]
+        todo += [(by_id[d["source"]], {**d, "body": ""}) for d in again]
 
         def get_article(job):
+            """The article text, and an error if the page could not be read but may be there later."""
             src, it = job
-            body = it["body"]
-            if not src[3] or len(body) < 3000:
-                try:
-                    r = client.get(it["link"])
-                    if r.status_code == 200 and "html" in r.headers.get("content-type", ""):
-                        body = r.text
-                except httpx.HTTPError:
-                    pass
-            return src, it, body
+            if src[3] and len(it["body"]) >= 3000:
+                return src, it, it["body"], ""
+            try:
+                r = client.get(it["link"])
+            except httpx.HTTPError as exc:
+                return src, it, it["body"], type(exc).__name__
+            if r.status_code == 200 and "html" in r.headers.get("content-type", ""):
+                return src, it, r.text, ""
+            gone = r.status_code in (200, 404, 410)  # 200: a PDF or similar, which stays one
+            return src, it, it["body"], "" if gone else f"HTTP {r.status_code}"
 
         with ThreadPoolExecutor(4) as pool:
             articles = list(pool.map(get_article, todo))
 
     total = 0
-    for src, it, body in articles:
+    for src, it, body, failed in articles:
         text = html_text(body)
         digest.update(it["link"].encode())
         own = (ioc.url_host(it["link"]) or "").removeprefix("www.")
@@ -274,6 +285,11 @@ def run(con) -> tuple[int, str | None, bytes]:
         techniques = attack_ids(text)
         published = _ts(it["date"])
         with con:
+            if failed:  # store what the feed itself said, and read the page later
+                job = {"source": src[0], "title": it["title"], "link": it["link"], "date": it["date"]}
+                retry.add(con, "blog-reports", it["link"], job, failed)
+            else:
+                retry.done(con, "blog-reports", it["link"])
             cur = con.execute(
                 """INSERT OR IGNORE INTO report(source, title, link, published, fetched_at, ioc_count, attack)
                    VALUES(?,?,?,?,?,?,?) RETURNING id""",
@@ -288,8 +304,14 @@ def run(con) -> tuple[int, str | None, bytes]:
                 ),
             )
             row = cur.fetchone()
-            if not row:
-                continue
+            if not row:  # known: either a repeated link, or a retry that has the full text now
+                if failed:
+                    continue
+                row = con.execute("SELECT id FROM report WHERE link=?", (it["link"],)).fetchone()
+                con.execute(
+                    "UPDATE report SET ioc_count=?, attack=? WHERE id=?",
+                    (sum(1 for t, _ in found if t != "cve"), json.dumps(techniques), row[0]),
+                )
             rid, ids = row[0], []
             detail = {"report": _title(it["title"])[:120], "link": it["link"], "source": src[1]}
             if techniques:
@@ -303,10 +325,12 @@ def run(con) -> tuple[int, str | None, bytes]:
                 ids.append(iid)
             store.rescore(con, ids)
             total += len(found)
-    note = f"{len(articles)} new articles"
+    missing = []
     if errors:
-        note += "; failed: " + ", ".join(errors)
-    return total, note, digest.digest()
+        missing.append(f"{len(errors)} of {len(SOURCES)} blogs failed: " + ", ".join(errors))
+    if waiting := retry.waiting(con, "blog-reports"):
+        missing.append(f"{waiting} articles could not be downloaded; they are tried again later")
+    return total, f"{len(articles) - len(again)} new articles", digest.digest(), "; ".join(missing)
 
 
 # ---------- MITRE ATT&CK technique names ----------

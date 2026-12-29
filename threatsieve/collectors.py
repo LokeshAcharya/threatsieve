@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import config, db, store
+from . import config, db, retry, store
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
 log = logging.getLogger("threatsieve.collectors")
@@ -50,21 +50,87 @@ def _secret_safe(text: str, key: str) -> str:
     return text.replace(key, "***") if key else text
 
 
-def _download(feed_id: str, con) -> bytes:
+HOUR = 3600
+# Providers that ask for a minimum time between downloads, whatever the reason for the download.
+# Spamhaus: "Automated downloads must be at least one hour apart", or the address may be firewalled.
+MIN_GAP = {"Spamhaus": HOUR}
+
+
+def too_soon(con, feed_id: str) -> int:
+    """Seconds until this feed may be downloaded again (0 = now)."""
+    row = con.execute("SELECT last_fetch FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
+    since = db.now() - ((row and row[0]) or 0)
+    return max(0, MIN_GAP.get(FEEDS_BY_ID[feed_id].provider, 0) - since) if since >= 0 else 0
+
+
+# Tables that are replaced as a whole. A list shorter than this is not the real thing.
+FLOOR = {"cisa-kev": 500, "tranco": ALLOWLIST_TOP // 2, "umbrella": ALLOWLIST_TOP // 2, "iptoasn": 100_000}
+SHRINK_WAIT = 3 * 86400  # a list that stays under half its old size this long is believed
+
+
+def _accept(con, feed_id: str, n: int) -> None:
+    """Call before replacing a table: refuse junk and sudden shrinking, so the old data stays."""
+    floor = FLOOR.get(feed_id, 1)
+    if n < floor:
+        raise ValueError(f"only {n:,} entries recognised, expected at least {floor:,}. Kept the previous data.")
+    row = con.execute("SELECT item_count FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
+    before, key = (row and row[0]) or 0, f"shrunk:{feed_id}"
+    if n * 2 < before:
+        since = int(db.get_meta(con, key) or 0)
+        if not since:
+            since = db.now()
+            with con:
+                db.set_meta(con, key, since)
+        if db.now() - since < SHRINK_WAIT:
+            raise ValueError(f"the list shrank from {before:,} to {n:,} entries. Kept the previous data for now.")
+    with con:
+        con.execute("DELETE FROM meta WHERE key=?", (key,))
+
+
+def _need_some(n: int) -> int:
+    if not n:
+        raise ValueError("no entries recognised in the response (format changed, or an error page?)")
+    return n
+
+
+def forget_version(con, feed_id: str) -> None:
+    """Make the next download unconditional."""
+    con.execute("DELETE FROM meta WHERE key=?", (f"version:{feed_id}",))
+
+
+def _still_listed(con, feed_id: str) -> None:
+    """304 Not Modified: everything in the last download is still on the list today. Without this, entries
+    of a list that rarely changes would fade, and expire although they are still listed."""
+    t = db.now()
+    with con:
+        con.execute(
+            """UPDATE sighting SET last_seen=max(last_seen, :t), collected_at=:t WHERE feed=:f AND collected_at=
+               (SELECT max(collected_at) FROM sighting WHERE feed=:f)""",
+            {"t": t, "f": feed_id},
+        )
+        con.execute(
+            """UPDATE indicator SET last_seen=max(last_seen, :t) WHERE id IN
+               (SELECT indicator_id FROM sighting WHERE feed=:f AND collected_at=:t)""",
+            {"t": t, "f": feed_id},
+        )
+
+
+def _download(feed_id: str, con) -> tuple[bytes, dict]:
+    """Returns the body and its version (ETag, Last-Modified). The caller stores the version only after the
+    body was parsed and saved: a 304 answer means "you already have this", which must be true."""
     f = FEEDS_BY_ID[feed_id]
     key = config.api_key(f.needs_key) if f.needs_key else ""
     if f.needs_key and not key:
         raise MissingKey()
     url, auth_headers, params = _auth(f, key)
     headers = {"User-Agent": UA, **auth_headers}
-    etag = db.get_meta(con, f"etag:{feed_id}")
-    lastmod = db.get_meta(con, f"lastmod:{feed_id}")
-    cache = config.CACHE_DIR / f"{feed_id}.bin"
-    if cache.exists():
-        if etag:
-            headers["If-None-Match"] = etag
-        if lastmod:
-            headers["If-Modified-Since"] = lastmod
+    have = con.execute("SELECT item_count FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
+    if have and have[0]:
+        version = db.loads(db.get_meta(con, f"version:{feed_id}"), {})
+        if version.get("etag"):
+            headers["If-None-Match"] = version["etag"]
+        if version.get("last-modified"):
+            headers["If-Modified-Since"] = version["last-modified"]
     try:
         with httpx.Client(timeout=120, follow_redirects=True, headers=headers) as client:
             r = client.get(url, params=params)
@@ -79,15 +145,11 @@ def _download(feed_id: str, con) -> bytes:
     if r.status_code >= 400:
         raise RuntimeError(_secret_safe(f"HTTP {r.status_code}: {r.text[:160]}", key))
     body = r.content
-    if not body:
+    if not body.strip():
         raise ValueError("empty response")
     if r.headers.get("content-type", "").startswith("text/html") and feed_id not in ("tranco", "umbrella"):
         raise ValueError("got an HTML page instead of feed data (URL changed?)")
-    cache.write_bytes(body)
-    with con:
-        db.set_meta(con, f"etag:{feed_id}", r.headers.get("etag", ""))
-        db.set_meta(con, f"lastmod:{feed_id}", r.headers.get("last-modified", ""))
-    return body
+    return body, {h: r.headers[h] for h in ("etag", "last-modified") if h in r.headers}
 
 
 def _record(
@@ -99,13 +161,20 @@ def _record(
     body: bytes | None = None,
     error: str | None = None,
     source_date: str | None = None,
+    version: dict | None = None,
+    partial: str | None = None,
 ) -> None:
+    """partial: what is missing from a run that otherwise worked ("" = nothing, None = leave as it was)."""
     t = db.now()
     digest = hashlib.sha256(body).hexdigest() if body is not None else None
     row = con.execute("SELECT content_hash, last_change FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
     changed = digest is not None and (row is None or row["content_hash"] != digest)
     with con:
         con.execute("INSERT INTO feed_state(feed) VALUES(?) ON CONFLICT(feed) DO NOTHING", (feed_id,))
+        if version is not None:
+            db.set_meta(con, f"version:{feed_id}", json.dumps(version))
+        if partial is not None:
+            db.set_meta(con, f"partial:{feed_id}", partial[:300])
         if ok:
             con.execute(
                 """UPDATE feed_state SET last_fetch=?, last_ok=?, last_error=NULL,
@@ -139,7 +208,7 @@ def _ipsum(con, body: bytes) -> tuple[int, str | None]:
             ids.append(iid)
             n += 1
         store.rescore(con, ids)
-    return n, (m.group(1).strip() if m else None)
+    return _need_some(n), (m.group(1).strip() if m else None)
 
 
 def _asndrop(con, body: bytes) -> tuple[int, str | None]:
@@ -168,7 +237,7 @@ def _asndrop(con, body: bytes) -> tuple[int, str | None]:
         store.rescore(con, ids)
     from datetime import datetime
 
-    return n, (datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M UTC") if ts else None)
+    return _need_some(n), (datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M UTC") if ts else None)
 
 
 def _tor(con, body: bytes) -> tuple[int, str | None]:
@@ -181,12 +250,13 @@ def _tor(con, body: bytes) -> tuple[int, str | None]:
                 store.upsert_sighting(con, iid, "tor-exits", "tor", t, {})
                 ids.append(iid)
         store.rescore(con, ids)
-    return len(ids), None
+    return _need_some(len(ids)), None
 
 
 def _kev(con, body: bytes) -> tuple[int, str | None]:
     d = json.loads(body)
-    vulns = d.get("vulnerabilities", [])
+    vulns = [v for v in d.get("vulnerabilities", []) if v.get("cveID")]
+    _accept(con, "cisa-kev", len(vulns))
     with con:
         con.execute("DELETE FROM kev")
         con.executemany(
@@ -205,7 +275,6 @@ def _kev(con, body: bytes) -> tuple[int, str | None]:
                     v.get("notes"),
                 )
                 for v in vulns
-                if v.get("cveID")
             ],
         )
     return len(vulns), d.get("catalogVersion")
@@ -221,12 +290,12 @@ def _toplist(con, body: bytes, name: str) -> tuple[int, str | None]:
                     break
                 if len(rec) >= 2 and rec[0].isdigit():
                     rows.append((rec[1].strip().lower().rstrip("."), int(rec[0]), name))
+    _accept(con, name, len(rows))
     with con:
         con.execute("DELETE FROM allow_domain WHERE list=?", (name,))
-        # keep the better (lower) rank when both lists contain a domain
         con.executemany(
             """INSERT INTO allow_domain(domain,rank,list) VALUES(?,?,?)
-                           ON CONFLICT(domain) DO UPDATE SET rank=min(rank,excluded.rank)""",
+                           ON CONFLICT(domain,list) DO UPDATE SET rank=min(rank,excluded.rank)""",
             rows,
         )
         ids = [r[0] for r in con.execute("SELECT id FROM indicator WHERE type IN ('domain','url')")]
@@ -244,6 +313,7 @@ def _iptoasn(con, body: bytes) -> tuple[int, str | None]:
         if s is None or e is None:
             continue
         rows.append((s, e, int(p[2]), None if p[3] == "None" else p[3], p[4]))
+    _accept(con, "iptoasn", len(rows))
     with con:
         con.execute("DELETE FROM asn_range")
         con.executemany("INSERT OR REPLACE INTO asn_range VALUES(?,?,?,?,?)", rows)
@@ -345,7 +415,7 @@ def _threatfox(con, body: bytes) -> tuple[int, str | None]:
             )
             ids.append(iid)
         store.rescore(con, ids)
-    if not ids and data:
+    if not ids:
         raise ValueError("no IOCs recognised in ThreatFox JSON (format changed?)")
     return len(ids), None
 
@@ -365,7 +435,7 @@ _OTX_TYPES = {
 }
 
 
-def _otx_run(con) -> tuple[int, str | None, bytes]:
+def _otx_run(con) -> tuple[int, str | None, bytes, str]:
     """GET /api/v1/pulses/subscribed?modified_since=… (paginated through 'next'). Incremental."""
     key = config.api_key("otx")
     if not key:
@@ -375,6 +445,11 @@ def _otx_run(con) -> tuple[int, str | None, bytes]:
     )
     url = "https://otx.alienvault.com/api/v1/pulses/subscribed"
     params = {"limit": 50, "modified_since": since}
+    # A run stops after 20 pages. The order of the pages is not documented, so "newest seen" must not
+    # become the bookmark until the last page was read: the next run continues where this one stopped.
+    left = db.loads(db.get_meta(con, "otx:unfinished"), None)
+    if left and left["url"].startswith(url):
+        url, params, since = left["url"], None, left["newest"]
     t, ids, newest, pages, digest = db.now(), [], since, 0, hashlib.sha256()
     with httpx.Client(timeout=60, headers={"User-Agent": UA, "X-OTX-API-KEY": key}) as client:
         while url and pages < 20:  # at most 1,000 pulses per run
@@ -414,8 +489,13 @@ def _otx_run(con) -> tuple[int, str | None, bytes]:
             url, params, pages = data.get("next"), None, pages + 1
     with con:
         store.rescore(con, ids)
-        db.set_meta(con, "otx:since", newest)
-    return len(ids), f"pulses modified since {since[:10]}", digest.digest()
+        if url:
+            db.set_meta(con, "otx:unfinished", json.dumps({"url": url, "newest": newest}))
+        else:
+            db.set_meta(con, "otx:since", newest)
+            con.execute("DELETE FROM meta WHERE key='otx:unfinished'")
+    note = "more pulses to fetch; continues with the next run" if url else ""
+    return len(ids), f"pulses modified since {since[:10]}", digest.digest(), note
 
 
 _MISP_TYPES = {
@@ -443,11 +523,15 @@ _CIRCL_SKIP = ("Maltrail IOC for",)
 
 
 def _circl_event(client, base: str, uuid_: str):
-    er = client.get(f"{base}{uuid_}.json")
-    return er.json().get("Event", {}) if er.status_code == 200 else None
+    """The event, or a text saying why it could not be read."""
+    try:
+        er = client.get(f"{base}{uuid_}.json")
+        return er.json().get("Event", {}) if er.status_code == 200 else f"HTTP {er.status_code}"
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        return type(exc).__name__
 
 
-def _circl_run(con) -> tuple[int, str | None, bytes]:
+def _circl_run(con) -> tuple[int, str | None, bytes, str]:
     """MISP feed: manifest.json lists events. Oldest-first, ≤100 events per run (4 parallel downloads),
     remembering the last event timestamp so the next run continues. Window: last 365 days."""
     from concurrent.futures import ThreadPoolExecutor
@@ -459,17 +543,25 @@ def _circl_run(con) -> tuple[int, str | None, bytes]:
         r = client.get(base + "manifest.json")
         r.raise_for_status()
         manifest = r.json()
+        _need_some(len(manifest))
         pending = sorted(
             (int(v.get("timestamp", 0)), k, v.get("info", ""))
             for k, v in manifest.items()
             if int(v.get("timestamp", 0)) > max(done, floor) and not str(v.get("info", "")).startswith(_CIRCL_SKIP)
         )
-        batch = pending[:100]
+        new = pending[:100]
+        # The bookmark is a time: take every event with the same time as the last one, or they are lost.
+        new += [p for p in pending[100:] if p[0] == new[-1][0]]
+        again = [(d["ts"], d["uuid"], d["info"]) for d in retry.due(con, "circl-osint", 20)]
+        batch = new + [a for a in again if a[1] not in {n[1] for n in new}]
         with ThreadPoolExecutor(max_workers=4) as pool:
             events = list(pool.map(lambda item: _circl_event(client, base, item[1]), batch))
-    ids, newest = [], done
-    for (ts, _uuid, info), ev in zip(batch, events):
-        if ev is None:
+    if new and all(isinstance(ev, str) for ev in events):
+        raise RuntimeError(f"none of {len(batch)} events could be downloaded ({events[0]})")
+    ids, failed = [], []
+    for (ts, uuid, info), ev in zip(batch, events):
+        if isinstance(ev, str):
+            failed.append((ts, uuid, info, ev))
             continue
         attrs = list(ev.get("Attribute") or [])
         for obj in ev.get("Object") or []:
@@ -493,15 +585,19 @@ def _circl_run(con) -> tuple[int, str | None, bytes]:
                 iid = store.upsert_indicator(con, res[0], res[1], ts)
                 store.upsert_sighting(con, iid, "circl-osint", "malware", ts, detail, collected=db.now())
                 ids.append(iid)
-        newest = max(newest, ts)
-    with con:
+            retry.done(con, "circl-osint", uuid)
+    with con:  # the bookmark passes failed events only together with their entry in the retry list
         store.rescore(con, list(set(ids)))
-        db.set_meta(con, "circl:since", newest)
-    left = len(pending) - len(batch)
+        for ts, uuid, info, why in failed:
+            retry.add(con, "circl-osint", uuid, {"ts": ts, "uuid": uuid, "info": info}, why)
+        db.set_meta(con, "circl:since", max([done, *(n[0] for n in new)]))
+        waiting = retry.waiting(con, "circl-osint")
+    left = len(pending) - len(new)
     return (
         len(set(ids)),
         f"{len(batch)} events this run, {left} still to fetch" if left else "up to date",
         hashlib.sha256(json.dumps(sorted(manifest)).encode()).digest(),
+        f"{waiting} events could not be downloaded; they are tried again later" if waiting else "",
     )
 
 
@@ -575,25 +671,34 @@ PARSERS = {
 def run(feed_id: str, force: bool = False) -> dict:
     con = db.connect()
     try:
+        if wait := too_soon(con, feed_id):
+            return {"feed": feed_id, "status": f"too soon: this provider allows it again in {wait // 60 + 1} min"}
         if force:
             with con:
-                db.set_meta(con, f"etag:{feed_id}", "")
-                db.set_meta(con, f"lastmod:{feed_id}", "")
+                forget_version(con, feed_id)
         try:
             if feed_id in CUSTOM:
-                count, source_date, body = CUSTOM[feed_id](con)
-                _record(con, feed_id, ok=True, count=count, body=body, source_date=source_date)
+                count, source_date, body, *rest = CUSTOM[feed_id](con)
+                partial = rest[0] if rest else ""
+                _record(con, feed_id, ok=True, count=count, body=body, source_date=source_date, partial=partial)
                 log.info("collected %s: %s items", feed_id, count)
                 return {"feed": feed_id, "status": "ok", "items": count}
-            body = _download(feed_id, con)
+            body, version = _download(feed_id, con)
         except NotModified:
+            _still_listed(con, feed_id)
             _record(con, feed_id, ok=True)
             return {"feed": feed_id, "status": "not modified"}
         except MissingKey:
             _record(con, feed_id, ok=False, error="needs API key")
             return {"feed": feed_id, "status": "needs key"}
+        before = con.execute("SELECT item_count FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
+        before = (before and before[0]) or 0
         count, source_date = PARSERS[feed_id](con, body)
-        _record(con, feed_id, ok=True, count=count, body=body, source_date=source_date)
+        # Lists of indicators only add sightings, so a short one does no harm; but say so.
+        partial = f"Only {count:,} entries, {before:,} last time" if before >= 100 and count * 2 < before else ""
+        _record(
+            con, feed_id, ok=True, count=count, body=body, source_date=source_date, version=version, partial=partial
+        )
         log.info("collected %s: %s items", feed_id, count)
         return {"feed": feed_id, "status": "ok", "items": count}
     except Exception as exc:  # noqa: BLE001 - recorded and shown on the Feeds page
@@ -615,5 +720,6 @@ def due(con, feed_id: str) -> bool:
     if not row["enabled"]:
         return False
     last = row["last_fetch"] or 0
-    wait = f.interval if row["last_ok"] == row["last_fetch"] else min(f.interval, 1800)  # retry errors sooner
-    return db.now() - last >= wait
+    complete = row["last_ok"] == row["last_fetch"] and not db.get_meta(con, f"partial:{feed_id}")
+    wait = f.interval if complete else min(f.interval, HOUR)  # retry errors and missing parts sooner
+    return db.now() - last >= wait or last > db.now() + 60  # a time in the future: the clock was wrong

@@ -69,7 +69,9 @@ def allowlist_rank(con, domain: str | None) -> tuple[int, str] | None:
     else:
         cands.append("www." + domain)
     for cand in cands:
-        row = con.execute("SELECT rank, list FROM allow_domain WHERE domain=?", (cand,)).fetchone()
+        row = con.execute(
+            "SELECT rank, list FROM allow_domain WHERE domain=? ORDER BY rank LIMIT 1", (cand,)
+        ).fetchone()
         if row:
             return row[0], row[1]
     return None

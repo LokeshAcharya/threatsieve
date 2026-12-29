@@ -158,7 +158,7 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .pill.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--cs,currentColor)}
 .pill svg{width:12px;height:12px}
 .v-malicious,.h-error,.c-bad{--c:var(--mal);--cb:var(--mal-bg);--cl:var(--mal-line);--cs:var(--mal-solid)}
-.v-suspicious,.h-stale,.c-warn{--c:var(--sus);--cb:var(--sus-bg);--cl:var(--sus-line);--cs:var(--sus-solid)}
+.v-suspicious,.h-stale,.h-partial,.c-warn{--c:var(--sus);--cb:var(--sus-bg);--cl:var(--sus-line);--cs:var(--sus-solid)}
 .v-low,.h-unchanged{--c:var(--low);--cb:var(--low-bg);--cl:var(--low-line);--cs:var(--low-solid)}
 .v-scanner,.h-pending,.h-updating,.h-nokey{--c:var(--scan);--cb:var(--scan-bg);--cl:var(--scan-line);--cs:var(--scan-solid)}
 .v-context{--c:var(--ctx);--cb:var(--ctx-bg);--cl:var(--ctx-line);--cs:var(--ctx-solid)}

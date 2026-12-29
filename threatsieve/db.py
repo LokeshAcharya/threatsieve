@@ -68,6 +68,16 @@ CREATE TABLE IF NOT EXISTS feed_state (
     source_date   TEXT                -- date the provider printed in the file, if any
 );
 
+CREATE TABLE IF NOT EXISTS retry_item (   -- articles/events that failed to download (see retry.py)
+    feed      TEXT NOT NULL,
+    key       TEXT NOT NULL,
+    data      TEXT NOT NULL,
+    tries     INTEGER NOT NULL,
+    next_try  INTEGER NOT NULL,
+    error     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (feed, key)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS quota (
     provider TEXT NOT NULL,
     day      TEXT NOT NULL,
@@ -76,9 +86,10 @@ CREATE TABLE IF NOT EXISTS quota (
 );
 
 CREATE TABLE IF NOT EXISTS allow_domain (
-    domain TEXT PRIMARY KEY,
+    domain TEXT NOT NULL,
     rank   INTEGER NOT NULL,
-    list   TEXT NOT NULL
+    list   TEXT NOT NULL,
+    PRIMARY KEY (domain, list)            -- a domain can be on both lists; replacing one keeps the other
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS asn_range (
@@ -246,6 +257,16 @@ def prepare(con) -> None:
                 WHERE collected_at IS NULL""",  # noqa: S608 - bound params only
             (*ARCHIVE_FEEDS, now()),
         )
+    if [r[1] for r in con.execute("PRAGMA table_info(allow_domain)") if r[5]] == ["domain"]:
+        # Was one row per domain. Rebuilt in one transaction; the next daily fetch fills in the overlaps.
+        con.commit()
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("ALTER TABLE allow_domain RENAME TO allow_domain_old")
+            con.execute("""CREATE TABLE allow_domain (domain TEXT NOT NULL, rank INTEGER NOT NULL, list TEXT NOT NULL,
+                           PRIMARY KEY (domain, list)) WITHOUT ROWID""")
+            con.execute("INSERT INTO allow_domain SELECT domain, rank, list FROM allow_domain_old")
+            con.execute("DROP TABLE allow_domain_old")
     con.commit()
 
 
