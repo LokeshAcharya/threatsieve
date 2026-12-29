@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 
-from . import aggregator, config, db, intelmq_conf
+from . import aggregator, config, db, intelmq_conf, intelmq_fetch
 from .feeds import FEEDS, FEEDS_BY_ID
 
 # After a start, feeds are fetched one after another and IntelMQ's events are merged in batches, so for
@@ -28,6 +28,7 @@ _LOG_TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
 
 
 def bot_status(max_age: float = 10.0) -> dict:
+    """Status of the bots that should always run. Collectors come and go, so they are left out."""
     if config.DEMO:
         return {}
     with _lock:
@@ -36,6 +37,7 @@ def bot_status(max_age: float = 10.0) -> dict:
         try:
             r = intelmq_conf.ctl("--type", "json", "status", check=False, timeout=60)
             data = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
+            data = {k: v for k, v in data.items() if not k.endswith("-collector")}
         except (OSError, subprocess.SubprocessError, ValueError):  # not installed, timed out, bad JSON
             data = {}
         _status_cache.update(t=time.monotonic(), data=data)
@@ -103,7 +105,14 @@ def feeds_overview() -> list[dict]:
         }
         last_ok = s.get("last_ok")
         if f.kind == "intelmq":
-            row["bot"] = statuses.get(f"{f.id}-collector")
+            row["bot"] = next(
+                (
+                    s
+                    for b in (f"{f.parser}-parser", intelmq_conf.OUTPUT_BOT)
+                    if (s := statuses.get(b)) not in (None, "running")
+                ),
+                None,
+            )
         if not enabled:
             row.update(status="disabled", message="Turned off")
         elif f.needs_key and not config.api_key(f.needs_key):
@@ -111,8 +120,8 @@ def feeds_overview() -> list[dict]:
                 status="nokey",
                 message=f"Add your free {config.PROVIDERS[f.needs_key].split(' (')[0]} on the Settings page",
             )
-        elif f.kind == "intelmq" and row["bot"] not in (None, "running"):
-            row.update(status="error", message=f"Collector bot is {row['bot']}")
+        elif row["bot"]:
+            row.update(status="error", message=f"The IntelMQ bot that processes this feed is {row['bot']}")
         elif f.kind == "native" and s.get("last_error") and (s.get("last_fetch") or 0) > (last_ok or 0):
             row.update(status="error", message=s["last_error"])
         elif f.kind == "intelmq" and (err := last_log_error(f"{f.id}-collector"))[1]:
@@ -167,11 +176,8 @@ def set_enabled(feed_id: str, enabled: bool) -> None:
             "INSERT INTO feed_state(feed,enabled) VALUES(?,?) ON CONFLICT(feed) DO UPDATE SET enabled=excluded.enabled",
             (feed_id, int(enabled)),
         )
-    if f.kind == "intelmq":
-        intelmq_conf.write_runtime(db.disabled_intelmq_feeds())
-        bot = f"{feed_id}-collector"
-        intelmq_conf.ctl("start" if enabled else "stop", bot, check=False, timeout=120)
-        _status_cache["t"] = 0.0
+    if f.kind == "intelmq" and not enabled:  # in case it is downloading; the scheduler does all starts
+        intelmq_conf.ctl("stop", f"{feed_id}-collector", check=False, timeout=120)
 
 
 def fetch_now(feed_id: str) -> str:
@@ -179,10 +185,7 @@ def fetch_now(feed_id: str) -> str:
         return config.DEMO_OFF
     f = FEEDS_BY_ID[feed_id]
     if f.kind == "intelmq":
-        # A collector downloads as soon as it starts, so a restart = fetch now.
-        r = intelmq_conf.ctl("restart", f"{feed_id}-collector", check=False, timeout=120)
-        _status_cache["t"] = 0.0
-        return "restarted collector" if r.returncode == 0 else (r.stdout or r.stderr)[-200:]
+        return intelmq_fetch.start(feed_id)
     from . import collectors
 
     return collectors.run(feed_id, force=True).get("status", "")

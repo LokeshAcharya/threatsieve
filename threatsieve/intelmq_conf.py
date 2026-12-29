@@ -37,8 +37,7 @@ def env() -> dict:
     return e
 
 
-def build_runtime(disabled: set[str] | None = None) -> dict:
-    disabled = disabled or set()
+def build_runtime() -> dict:
     sock = str(config.VALKEY_SOCKET)
     rt: dict = {
         "global": {
@@ -73,11 +72,13 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
             "group": "Collector",
             "groupname": "collectors",
             "module": "intelmq.bots.collectors.http.collector_http",
-            "enabled": f.enabled and f.id not in disabled,
-            "run_mode": "continuous",
+            # Not started with the botnet but one by one when due (intelmq_fetch.py); exits when done.
+            # For IntelMQ "enabled: false" only means that: an explicit "start" still works.
+            "enabled": False,
+            "run_mode": "scheduled",
             "parameters": {
                 "http_url": f.url,
-                "rate_limit": f.interval,
+                "error_max_retries": 0,  # one failed try is enough; the scheduler asks again later
                 "name": f.id,  # becomes feed.name → maps back to the catalog
                 "provider": f.provider,
                 "documentation": f.homepage,
@@ -121,9 +122,9 @@ def build_runtime(disabled: set[str] | None = None) -> dict:
 BOT_ID_RE = re.compile(r"^[0-9a-zA-Z-]+$")  # IntelMQ rejects anything else at bot start
 
 
-def write_runtime(disabled: set[str] | None = None) -> Path:
+def write_runtime() -> Path:
     ETC.mkdir(parents=True, exist_ok=True)
-    runtime = build_runtime(disabled)
+    runtime = build_runtime()
     bad = [b for b in runtime if b != "global" and not BOT_ID_RE.match(b)]
     if bad:
         raise ValueError(f"Invalid IntelMQ bot ids (only letters, digits, '-'): {bad}")
@@ -144,9 +145,7 @@ def setup() -> None:
     harm = ETC / "harmonization.conf"
     if not harm.exists():
         shutil.copy(pkg_etc / "harmonization.conf", harm)
-    from .db import disabled_intelmq_feeds
-
-    write_runtime(disabled_intelmq_feeds())
+    write_runtime()
     # Creates/updates the state file, exactly like intelmqsetup does.
     ctl("upgrade-config", "--no-backup", check=False)
 

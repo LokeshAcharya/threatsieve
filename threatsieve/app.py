@@ -9,7 +9,7 @@ import time
 
 import uvicorn
 
-from . import aggregator, collectors, config, db, maintenance
+from . import aggregator, collectors, config, db, intelmq_fetch, maintenance
 from .feeds import FEEDS
 
 log = logging.getLogger("threatsieve")
@@ -38,6 +38,7 @@ def scheduler() -> None:
             aggregator.run_once()
             if time.monotonic() - started > maintenance.START_DELAY:
                 maintenance.run_due(_stop)
+            intelmq_fetch.start_due(_stop)
             with db.session() as con:
                 due = [f for f in native if collectors.due(con, f)]
             for fid in due:

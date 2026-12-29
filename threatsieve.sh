@@ -194,7 +194,7 @@ stop_valkey() {
 }
 
 start_intelmq() {
-  "$PY" -c 'from threatsieve import db, intelmq_conf as c; c.write_runtime(db.disabled_intelmq_feeds())'
+  "$PY" -c 'from threatsieve import intelmq_conf as c; c.write_runtime()'
   local out; out="$(intelmqctl start 2>&1 || true)"
   local n_run n_all
   n_run="$(grep -c ' is running' <<<"$out" || true)"; n_all="$(grep -c '^Starting ' <<<"$out" || true)"
@@ -296,8 +296,11 @@ cmd_status() {
     "$PY" - "$st" <<'EOF'
 import json, sys
 d = json.loads(sys.argv[1] or "{}")
+# Collectors start only when their feed is due and exit when done, so "not running" is normal for them.
+fetching = sum(1 for k, v in d.items() if k.endswith("-collector") and v == "running")
+d = {k: v for k, v in d.items() if not k.endswith("-collector")}
 run = [k for k, v in d.items() if v == "running"]
-print(f"  IntelMQ: {len(run)}/{len(d)} bots running")
+print(f"  IntelMQ: {len(run)}/{len(d)} bots running" + (f", {fetching} downloading" if fetching else ""))
 for k, v in sorted(d.items()):
     if v != "running":
         print(f"    {k}: {v}")
@@ -334,11 +337,7 @@ cmd_update() {
   [[ -x $PY ]] || die "Run ./threatsieve.sh install first"
   "$PY" -m threatsieve.cli collect
   if valkey_up; then
-    local bot
-    for bot in $("$PY" -c 'from threatsieve import db; from threatsieve.feeds import FEEDS; off=db.disabled_intelmq_feeds(); print(" ".join(f.id+"-collector" for f in FEEDS if f.kind=="intelmq" and f.id not in off))'); do
-      intelmqctl restart "$bot" >/dev/null 2>&1 || warn "could not restart $bot"
-    done
-    ok "IntelMQ collectors restarted (each downloads its feed on start)"; fi
+    "$PY" -m threatsieve.cli collect-intelmq; fi
 }
 
 case "${1:-run}" in

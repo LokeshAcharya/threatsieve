@@ -3,6 +3,7 @@
 python -m threatsieve.cli init              create databases, IntelMQ config folders, runtime.yaml
 python -m threatsieve.cli lookup <value>    look an indicator up in the local data
 python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or one)
+python -m threatsieve.cli collect-intelmq   start every IntelMQ collector not run in the last hour
 python -m threatsieve.cli aggregate         merge pending IntelMQ events
 python -m threatsieve.cli rescore           recompute every score
 python -m threatsieve.cli stats             counts per type/verdict and feed health
@@ -53,6 +54,16 @@ def cmd_collect(feed: str | None) -> None:
     ids = [feed] if feed else [f.id for f in FEEDS if f.kind == "native"]
     for fid in ids:
         print(collectors.run(fid, force=bool(feed)))
+
+
+def cmd_collect_intelmq() -> None:
+    from . import intelmq_fetch
+
+    with db.session() as con:
+        off = {r[0] for r in con.execute("SELECT feed FROM feed_state WHERE enabled=0")}
+    for f in FEEDS:
+        if f.kind == "intelmq" and f.enabled and f.id not in off:
+            print(f"{f.id}: {intelmq_fetch.start(f.id)}")
 
 
 def cmd_stats() -> None:
@@ -113,7 +124,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 1
     cmd, rest = argv[0], argv[1:]
-    if cmd in ("collect", "aggregate", "rescore"):
+    if cmd in ("collect", "collect-intelmq", "aggregate", "rescore"):
         db.init()  # these write: make sure an older database has the current tables
     if cmd == "init":
         cmd_init()
@@ -121,6 +132,8 @@ def main(argv: list[str]) -> int:
         return cmd_lookup(" ".join(rest))
     elif cmd == "collect":
         cmd_collect(rest[0] if rest else None)
+    elif cmd == "collect-intelmq":
+        cmd_collect_intelmq()
     elif cmd == "aggregate":
         print(aggregator.run_once())
     elif cmd == "rescore":

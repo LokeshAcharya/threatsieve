@@ -286,21 +286,6 @@ def init_events_db() -> None:
         con.execute(f'CREATE TABLE IF NOT EXISTS events (\n    "id" INTEGER PRIMARY KEY AUTOINCREMENT,\n{cols}\n)')
 
 
-def disabled_feeds() -> set[str]:
-    if not config.DB_PATH.exists():
-        return set()
-    with session() as con:
-        prepare(con)
-        return {r[0] for r in con.execute("SELECT feed FROM feed_state WHERE enabled=0")}
-
-
-def disabled_intelmq_feeds() -> set[str]:
-    from .feeds import FEEDS
-
-    off = disabled_feeds()
-    return {f.id for f in FEEDS if f.kind == "intelmq" and f.id in off}
-
-
 def now() -> int:
     return int(time.time())
 
