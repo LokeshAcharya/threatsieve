@@ -18,10 +18,9 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from . import config, db, ioc, scoring, store
+from . import USER_AGENT, config, db, ioc, scoring, store
 
 log = logging.getLogger("threatsieve.enrich")
-UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 HOUR = 3600
 
 
@@ -432,7 +431,7 @@ def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
             answers: list[httpx.Response] = []
             hooks = {"response": [answers.append]}
             with httpx.Client(
-                timeout=20, headers={"User-Agent": UA}, follow_redirects=True, event_hooks=hooks
+                timeout=20, headers={"User-Agent": USER_AGENT}, follow_redirects=True, event_hooks=hooks
             ) as client:
                 status, data = _call(p, type_, value, key, client)
         except httpx.HTTPError as exc:

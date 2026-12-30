@@ -1,0 +1,51 @@
+name: release
+
+# Pushing a tag such as v0.2.0 tests that commit and publishes it with a checksum and its changelog section.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs the packages from PyPI, so it has no right to write anything.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Unpack the archive and run its tests
+        run: |
+          .github/release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+          tar -xzf threatsieve-*.tar.gz
+          cd threatsieve-*/
+          ./threatsieve.sh test
+
+  # Makes the same archive again and publishes it. Nothing from outside runs here.
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/release"
+          .github/release.sh "$GITHUB_REF_NAME" "$out"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Threatsieve ${GITHUB_REF_NAME#v}" \
+            --notes-file "$out/notes.md" "$out"/threatsieve-*.tar.gz "$out/SHA256SUMS"

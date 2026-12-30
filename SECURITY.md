@@ -2,14 +2,15 @@
 
 ## Supported versions
 
-Only the latest commit on `main` gets fixes.
+Fixes go to `main` and into the next [release](https://github.com/LokeshAcharya/threatsieve/releases). Older releases
+get none.
 
 ## Reporting a vulnerability
 
 Please report privately: **Security → Advisories → Report a vulnerability** on this repository's GitHub page.
 Do not open a public issue for it.
 
-Helpful to include: the commit you tested, the steps, and what an attacker gains. Use made-up data
+Helpful to include: the version or commit you tested, the steps, and what an attacker gains. Use made-up data
 (`192.0.2.0/24`, `example.com`) and leave out API keys and `var/settings.json`.
 
 This is a one-person project, so there is no guaranteed response time and no bounty.

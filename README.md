@@ -59,7 +59,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 225 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
+- **Tests:** 228 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
 
 ## Commands
 
@@ -76,6 +76,9 @@ so it can feed them.
 ./threatsieve.sh test          run the unit tests
 ./threatsieve.sh demo          made-up data in var/demo on port 8801; feeds, lookups and network off
 ```
+
+To update: `./threatsieve.sh stop`, `./threatsieve.sh backup`, `git pull`, `./threatsieve.sh install`, then start it
+again. What changed is in the [changelog](CHANGELOG.md).
 
 Keyboard: `/` search · `g o` overview · `g i` indicators · `g c` cases · `g r` reports · `?` all shortcuts.
 

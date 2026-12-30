@@ -17,14 +17,13 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from . import config
+from . import USER_AGENT, config
 from .db import EVENT_FIELDS
 from .feeds import FEEDS, PARSERS
 
 ETC = config.INTELMQ_ROOT / "etc"
 RUNTIME = ETC / "runtime.yaml"
 OUTPUT_BOT = "sqlite-output"
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 
 
 def env() -> dict:

@@ -23,10 +23,9 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from . import db, ioc, retry, store, warninglists
+from . import USER_AGENT, db, ioc, retry, store, warninglists
 
 log = logging.getLogger("threatsieve.reports")
-UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 
 # (id, name, RSS URL, full text in feed?)  Checked 2026-12-21.
 SOURCES = [
@@ -230,7 +229,7 @@ def run(con) -> tuple[int, str | None, bytes, str]:
         return allow_cache[host]
 
     digest, todo, errors = hashlib.sha256(), [], []
-    with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": UA}) as client:
+    with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
 
         def get_feed(src):
             try:
@@ -453,7 +452,7 @@ def rescan(con) -> dict:
     rows = [dict(r) for r in con.execute("SELECT id, source, link, title, published FROM report")]
     by_src = {s[0]: s for s in SOURCES}
     bodies: dict[str, str] = {}
-    with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": UA}) as client:
+    with httpx.Client(timeout=25, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
 
         def get_feed(src):
             try:

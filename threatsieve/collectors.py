@@ -19,11 +19,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import config, db, retry, store, warninglists
+from . import USER_AGENT, config, db, retry, store, warninglists
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
 log = logging.getLogger("threatsieve.collectors")
-UA = "Mozilla/5.0 (X11; Linux x86_64) threatsieve/0.1"
 
 
 class NotModified(Exception):
@@ -123,7 +122,7 @@ def _download(feed_id: str, con) -> tuple[bytes, dict]:
     if f.needs_key and not key:
         raise MissingKey()
     url, auth_headers, params = _auth(f, key)
-    headers = {"User-Agent": UA, **auth_headers}
+    headers = {"User-Agent": USER_AGENT, **auth_headers}
     have = con.execute("SELECT item_count FROM feed_state WHERE feed=?", (feed_id,)).fetchone()
     if have and have[0]:
         version = db.loads(db.get_meta(con, f"version:{feed_id}"), {})
@@ -451,7 +450,7 @@ def _otx_run(con) -> tuple[int, str | None, bytes, str]:
     if left and left["url"].startswith(url):
         url, params, since = left["url"], None, left["newest"]
     t, ids, newest, pages, digest = db.now(), [], since, 0, hashlib.sha256()
-    with httpx.Client(timeout=60, headers={"User-Agent": UA, "X-OTX-API-KEY": key}) as client:
+    with httpx.Client(timeout=60, headers={"User-Agent": USER_AGENT, "X-OTX-API-KEY": key}) as client:
         while url and pages < 20:  # at most 1,000 pulses per run
             r = client.get(url, params=params)
             if r.status_code in (401, 403):
@@ -539,7 +538,7 @@ def _circl_run(con) -> tuple[int, str | None, bytes, str]:
     base = "https://www.circl.lu/doc/misp/feed-osint/"
     done = int(db.get_meta(con, "circl:since") or 0)
     floor = db.now() - 365 * 86400
-    with httpx.Client(timeout=60, headers={"User-Agent": UA}) as client:
+    with httpx.Client(timeout=60, headers={"User-Agent": USER_AGENT}) as client:
         r = client.get(base + "manifest.json")
         r.raise_for_status()
         manifest = r.json()
@@ -608,7 +607,7 @@ def _reports_run(con):
 
 
 def _warninglists_run(con):
-    with httpx.Client(timeout=60, follow_redirects=True, headers={"User-Agent": UA}) as client:
+    with httpx.Client(timeout=60, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
 
         def fetch(url):
             r = client.get(url)
