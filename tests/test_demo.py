@@ -76,6 +76,12 @@ class DemoDataTests(unittest.TestCase):
         for (detail,) in self.con.execute("SELECT detail FROM sighting WHERE feed='blog-reports'"):
             self.assertIn(demo.SOURCE_NAME, detail)
 
+    def test_exploited_cves_are_complete(self):
+        rows = self.con.execute("SELECT kev.*, chance FROM kev LEFT JOIN epss USING(cve)").fetchall()
+        self.assertGreater(len(rows), 5)
+        for r in rows:
+            self.assertEqual([k for k in r.keys() if r[k] in (None, "")], [], r["cve"])  # noqa: SIM118 - sqlite3.Row
+
     def test_the_story_scores_as_intended(self):
         v = dict(self.con.execute("SELECT value, verdict FROM indicator").fetchall())
         self.assertEqual(v["login-northwind.example.com"], "malicious")

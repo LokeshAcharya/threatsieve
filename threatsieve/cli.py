@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import aggregator, collectors, db, intelmq_conf, ioc, store
+from . import aggregator, collectors, db, epss, intelmq_conf, ioc, store
 from .enrich import ago
 from .feeds import FEEDS
 
@@ -47,6 +47,17 @@ def cmd_lookup(value: str) -> int:
             a = store.asn_for_ip(con, v)
             if a:
                 print(f"  AS{a['asn']} {a['name']} ({a['country']})")
+        if t == "cve":
+            k = con.execute("SELECT name, date_added FROM kev WHERE cve=?", (v,)).fetchone()
+            loaded = con.execute("SELECT 1 FROM kev LIMIT 1").fetchone()
+            missing = "  CISA KEV: not listed" if loaded else "  CISA KEV: not downloaded yet"
+            print(f"  CISA KEV: exploited, added {k[1]}: {k[0]}" if k else missing)
+            e = epss.of(con, v)
+            print(
+                f"  EPSS: {epss.chance(e['chance'])} in 30 days, {epss.rank(e['percentile'])}"
+                if e
+                else "  EPSS: no score"
+            )
     return 0
 
 

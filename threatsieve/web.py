@@ -29,6 +29,7 @@ from . import (
     db,
     demo,
     enrich,
+    epss,
     exports,
     graph,
     health,
@@ -88,6 +89,8 @@ tpl.env.globals.update(
     cat_labels=CATEGORY_LABELS,
     version=__version__,
     defang=ioc.defang,
+    epss_chance=epss.chance,
+    epss_rank=epss.rank,
 )
 tpl.env.filters["fromjson"] = lambda s: json.loads(s) if isinstance(s, str) else (s or [])
 tpl.env.filters["weblink"] = ioc.web_link  # for every href that comes from a feed or a provider
@@ -277,6 +280,8 @@ def _bulk(found: list[tuple[str, str]]) -> list[dict]:
                 k = con.execute("SELECT name FROM kev WHERE cve=?", (v,)).fetchone()
                 if k:
                     verdict, extra = "malicious", f"In CISA KEV: {k[0]}"
+                if e := epss.of(con, v):
+                    extra = " · ".join(x for x in (extra, f"EPSS {epss.chance(e['chance'])}") if x)
             out.append(
                 {
                     "type": t,
@@ -374,6 +379,9 @@ def indicator(request: Request, type_: str, value: str):
         )
         related = []  # superseded by graph.neighbours (same data for list and graph views)
         kev = dict(con.execute("SELECT * FROM kev WHERE cve=?", (value,)).fetchone() or {}) if type_ == "cve" else None
+        forecast = epss.of(con, value) if type_ == "cve" else None
+        epss_info = epss.info(con) if type_ == "cve" else {}
+        kev_loaded = con.execute("SELECT 1 FROM kev LIMIT 1").fetchone() is not None
         # ATT&CK techniques named by the sources (reports, OTX pulses, CIRCL events) + reports mentioning it
         att_ids = {a.strip() for s in sightings for a in str((s.get("detail") or {}).get("attack") or "").split(",")}
         in_reports = [
@@ -431,6 +439,10 @@ def indicator(request: Request, type_: str, value: str):
         user_allow=user_allow,
         related=related,
         kev=kev,
+        kev_loaded=kev_loaded,
+        forecast=forecast,
+        epss_info=epss_info,
+        epss_low=epss.LOW,
         providers=providers,
         watched=watched,
         benign=benign,
@@ -722,10 +734,12 @@ def feed_fetch(feed_id: str):
 
 # ---------- KEV ----------
 @app.get("/kev", response_class=HTMLResponse)
-def kev_page(request: Request, q: str = "", ransomware: int = 0):
+def kev_page(request: Request, q: str = "", ransomware: int = 0, sort: str = ""):
+    # Fixed strings, chosen by name. SQLite puts a CVE without a score last here.
+    order = {"epss": "e.chance DESC, date_added DESC, k.cve DESC"}.get(sort)
     where, args = ["1=1"], []
     if q:
-        where.append("(cve LIKE ? OR vendor LIKE ? OR product LIKE ? OR name LIKE ?)")
+        where.append("(k.cve LIKE ? OR vendor LIKE ? OR product LIKE ? OR name LIKE ?)")
         args += [f"%{q}%"] * 4
     if ransomware:
         where.append("ransomware='Known'")
@@ -733,13 +747,25 @@ def kev_page(request: Request, q: str = "", ransomware: int = 0):
         rows = [
             dict(r)
             for r in con.execute(
-                f"SELECT * FROM kev WHERE {' AND '.join(where)} ORDER BY date_added DESC, cve DESC LIMIT 300",  # noqa: S608 - bound params only
+                f"""SELECT k.*, e.chance, e.percentile FROM kev k LEFT JOIN epss e ON e.cve=k.cve
+                    WHERE {" AND ".join(where)} ORDER BY {order or "date_added DESC, k.cve DESC"} LIMIT 300""",  # noqa: S608 - fixed strings, bound params
                 args,
             )
         ]
         total = con.execute("SELECT count(*) FROM kev").fetchone()[0]
         st = con.execute("SELECT source_date, last_ok FROM feed_state WHERE feed='cisa-kev'").fetchone()
-    return page(request, "kev.html", rows=rows, q=q, ransomware=ransomware, total=total, st=dict(st) if st else {})
+        epss_info = epss.info(con)
+    return page(
+        request,
+        "kev.html",
+        rows=rows,
+        q=q,
+        ransomware=ransomware,
+        sort="epss" if order else "",
+        total=total,
+        st=dict(st) if st else {},
+        epss_info=epss_info,
+    )
 
 
 # ---------- exports ----------
@@ -1222,6 +1248,13 @@ def api_lookup(q: str):
         sightings = store.sightings_of(con, r["id"]) if r else []
         nets = _containing_networks(con, v) if t == "ip" else []
         asn = store.asn_for_ip(con, v) if t == "ip" else None
+        cve = {}
+        if t == "cve":
+            cve = {
+                # null: the list has not been downloaded yet, which is not the same as "not listed"
+                "kev": None if (n := con.execute("SELECT sum(cve=?) FROM kev", (v,)).fetchone()[0]) is None else n > 0,
+                "epss": epss.of(con, v),
+            }
     return {
         "type": t,
         "value": v,
@@ -1231,6 +1264,7 @@ def api_lookup(q: str):
         "networks": nets,
         "asn": asn,
         "sightings": [{**s, "detail": db.loads(s["detail"], {})} for s in sightings],
+        **cve,
     }
 
 

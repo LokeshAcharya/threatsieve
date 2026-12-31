@@ -309,6 +309,19 @@ FEEDS: list[Feed] = [
         12 * HOUR,
         homepage="https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
     ),
+    # Published once a day at about 13:30 UTC; checked 2026-12-31. FIRST asks bulk users to take this file, not the API.
+    Feed(
+        "epss",
+        "EPSS exploit forecast",
+        "FIRST.org",
+        "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
+        "native",
+        "reference",
+        0,
+        DAY,
+        homepage="https://www.first.org/epss/",
+        note="Chance that a CVE is exploited in the next 30 days. Shown beside CISA KEV; it does not change verdicts.",
+    ),
     Feed(
         "tranco",
         "Tranco top sites (allowlist)",

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import USER_AGENT, config, db, retry, store, warninglists
+from . import USER_AGENT, config, db, epss, retry, store, warninglists
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
 log = logging.getLogger("threatsieve.collectors")
@@ -63,7 +63,13 @@ def too_soon(con, feed_id: str) -> int:
 
 
 # Tables that are replaced as a whole. A list shorter than this is not the real thing.
-FLOOR = {"cisa-kev": 500, "tranco": ALLOWLIST_TOP // 2, "umbrella": ALLOWLIST_TOP // 2, "iptoasn": 100_000}
+FLOOR = {
+    "cisa-kev": 500,
+    "epss": 200_000,
+    "tranco": ALLOWLIST_TOP // 2,
+    "umbrella": ALLOWLIST_TOP // 2,
+    "iptoasn": 100_000,
+}
 SHRINK_WAIT = 3 * 86400  # a list that stays under half its old size this long is believed
 
 
@@ -277,6 +283,17 @@ def _kev(con, body: bytes) -> tuple[int, str | None]:
             ],
         )
     return len(vulns), d.get("catalogVersion")
+
+
+def _epss(con, body: bytes) -> tuple[int, str | None]:
+    text, model, date = epss.unpack(body)
+    count = sum(1 for _ in epss.rows(text))
+    _accept(con, "epss", count)
+    with con:
+        con.execute("DELETE FROM epss")
+        con.executemany("INSERT OR REPLACE INTO epss(cve, chance, percentile) VALUES(?,?,?)", epss.rows(text))
+        db.set_meta(con, "epss", json.dumps({"model": model, "date": date}))
+    return count, date
 
 
 def _toplist(con, body: bytes, name: str) -> tuple[int, str | None]:
@@ -655,6 +672,7 @@ PARSERS = {
     "spamhaus-asndrop": _asndrop,
     "tor-exits": _tor,
     "cisa-kev": _kev,
+    "epss": _epss,
     "tranco": lambda con, b: _toplist(con, b, "tranco"),
     "umbrella": lambda con, b: _toplist(con, b, "umbrella"),
     "iptoasn": _iptoasn,

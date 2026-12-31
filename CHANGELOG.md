@@ -2,6 +2,20 @@
 
 Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor version may change scores and exports.
 
+## [Unreleased]
+
+### Added
+
+- EPSS, the estimated chance that a CVE is exploited in the next 30 days, from FIRST.org's daily file. It is on every
+  CVE page, in the search results, the terminal lookup and `/api/lookup`, and the list of exploited CVEs can be sorted
+  by it. It does not change verdicts.
+- The terminal lookup and `/api/lookup` say whether a CVE is in CISA's list of exploited vulnerabilities.
+
+### Fixed
+
+- The page of an exploited CVE said "No data, 0/100". It now says "Exploited", or that CISA does not list it.
+- The demo showed "None" where CISA's description, due date and required action belong.
+
 ## [0.2.0] - 2026-12-30
 
 First tagged release. It covers everything since the first public version of 22 December.
@@ -63,4 +77,5 @@ First tagged release. It covers everything since the first public version of 22 
 
 First public version, not tagged.
 
+[Unreleased]: https://github.com/LokeshAcharya/threatsieve/compare/v0.2.0...main
 [0.2.0]: https://github.com/LokeshAcharya/threatsieve/releases/tag/v0.2.0

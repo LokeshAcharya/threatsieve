@@ -8,8 +8,8 @@ or block a real host:
   names example.com / example.net / example.org        (RFC 2606)
 Malware families, organisations and report titles are fictional; the reports are credited to
 "Demo data (fictional)", never to a real publisher. Hashes are SHA-256 of "threatsieve-demo-N".
-Two kinds of real, public reference data are used as published: CISA KEV entries and MITRE ATT&CK
-technique names (copied, not invented).
+Three kinds of real, public reference data are used as published: CISA KEV entries, their EPSS scores of
+one day, and MITRE ATT&CK technique names (copied, not invented).
 
 Run through ./threatsieve.sh demo, which uses its own data folder (var/demo) and never touches var/.
 """
@@ -20,6 +20,7 @@ import hashlib
 import ipaddress
 import json
 import random
+from pathlib import Path
 
 from . import cases, config, db, store
 from .feeds import FEEDS, FEEDS_BY_ID
@@ -34,65 +35,21 @@ ASNS = [  # start network, AS number, country, name
     ("203.0.113.0/24", 64502, "DE", "EXAMPLE-ISP-C"),
 ]
 
-# CISA Known Exploited Vulnerabilities entries, exactly as CISA lists them.
-KEV = [
-    (
-        "CVE-2024-55956",
-        "Cleo",
-        "Multiple Products",
-        "Cleo Multiple Products Unauthenticated File Upload Vulnerability",
-        "2024-12-17",
-        "Known",
-    ),
-    (
-        "CVE-2024-3400",
-        "Palo Alto Networks",
-        "PAN-OS",
-        "Palo Alto Networks PAN-OS Command Injection Vulnerability",
-        "2024-04-12",
-        "Known",
-    ),
-    (
-        "CVE-2024-1709",
-        "ConnectWise",
-        "ScreenConnect",
-        "ConnectWise ScreenConnect Authentication Bypass Vulnerability",
-        "2024-02-22",
-        "Known",
-    ),
-    (
-        "CVE-2024-21887",
-        "Ivanti",
-        "Connect Secure and Policy Secure",
-        "Ivanti Connect Secure and Policy Secure Command Injection Vulnerability",
-        "2024-01-10",
-        "Known",
-    ),
-    (
-        "CVE-2023-4966",
-        "Citrix",
-        "NetScaler ADC and NetScaler Gateway",
-        "Citrix NetScaler ADC and NetScaler Gateway Buffer Overflow Vulnerability",
-        "2023-10-18",
-        "Known",
-    ),
-    (
-        "CVE-2023-20198",
-        "Cisco",
-        "IOS XE Web UI",
-        "Cisco IOS XE Web UI Privilege Escalation Vulnerability",
-        "2023-10-16",
-        "Unknown",
-    ),
-    (
-        "CVE-2023-34362",
-        "Progress",
-        "MOVEit Transfer",
-        "Progress MOVEit Transfer SQL Injection Vulnerability",
-        "2023-06-02",
-        "Known",
-    ),
-    ("CVE-2021-44228", "Apache", "Log4j2", "Apache Log4j2 Remote Code Execution Vulnerability", "2021-12-10", "Known"),
+# CISA Known Exploited Vulnerabilities entries, exactly as CISA lists them (public domain, CC0 1.0).
+KEV = json.loads((Path(__file__).parent / "data" / "demo_kev.json").read_text())
+
+# Their EPSS scores as FIRST.org published them on this day: chance of exploitation in 30 days, percentile.
+EPSS_INFO = {"model": "v2026.06.15", "date": "2026-12-30"}
+EPSS = [
+    ("CVE-2024-55956", 0.93968, 0.99847),
+    ("CVE-2024-3400", 0.99999, 1.0),
+    ("CVE-2024-1709", 0.9998, 0.9998),
+    ("CVE-2024-21887", 0.99999, 1.0),
+    ("CVE-2023-4966", 0.99999, 0.99997),
+    ("CVE-2023-20198", 0.99781, 0.99955),
+    ("CVE-2023-34362", 0.99934, 0.99971),
+    ("CVE-2021-44228", 0.99999, 1.0),
+    ("CVE-2021-44168", 0.00906, 0.61786),  # exploited, and still a low forecast
 ]
 
 # MITRE ATT&CK technique names and tactics, as published.
@@ -155,8 +112,14 @@ def _reference(con) -> None:
             (int(n.network_address), int(n.broadcast_address), asn, cc, name),
         )
     con.executemany(
-        "INSERT OR REPLACE INTO kev(cve, vendor, product, name, date_added, ransomware) VALUES(?,?,?,?,?,?)", KEV
+        """INSERT OR REPLACE INTO kev(cve, vendor, product, name, date_added, due_date, ransomware, description,
+                                      action, notes)
+           VALUES(:cve, :vendor, :product, :name, :date_added, :due_date, :ransomware, :description,
+                  :action, :notes)""",
+        KEV,
     )
+    con.executemany("INSERT OR REPLACE INTO epss(cve, chance, percentile) VALUES(?,?,?)", EPSS)
+    db.set_meta(con, "epss", json.dumps(EPSS_INFO))
     con.executemany("INSERT OR REPLACE INTO attack_technique(id, name, tactics) VALUES(?,?,?)", ATTACK)
     # Reserved names stand in for the top-sites list, so the allowlist cap shows up in the demo.
     con.executemany(

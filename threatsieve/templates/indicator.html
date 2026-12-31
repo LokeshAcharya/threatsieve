@@ -46,12 +46,19 @@
       {% if asn_info %}<span>Network <b><a href="{{ ind_url('asn', 'AS' ~ asn_info.asn) }}">AS{{ asn_info.asn }}</a> {{ asn_info.name|truncate(40, True) }}</b></span><span>Country <b>{{ asn_info.country or '–' }}</b></span>{% endif %}
     </div>
   </div>
+  {% if type_ == 'cve' and (kev or not sightings) %}
+  <div class="verdict-box v-{{ 'malicious' if kev else 'unknown' }}" id="verdict">
+    <span class="lbl">{{ 'Exploited' if kev else 'Not in CISA KEV' if kev_loaded else 'Not checked yet' }}</span>
+    <div class="small muted" style="margin-top:8px">{{ 'CISA confirms attacks that use this vulnerability.' if kev else 'CISA lists no attacks that use it. It may still be exploited.' if kev_loaded else 'CISA\'s list of exploited vulnerabilities has not been downloaded yet.' }}</div>
+  </div>
+  {% else %}
   <div class="verdict-box v-{{ verdict }}" id="verdict">
     <div class="row" style="align-items:baseline;justify-content:space-between"><span class="lbl">{{ verdict_labels.get(verdict, verdict) }}</span>
       <span><span class="big">{{ score }}</span><span class="faint mono small">/100</span></span></div>
     <div class="gauge"><i style="width:{{ [score,2]|max }}%"></i></div>
     <div class="small muted" style="margin-top:8px">{% if inherited %}Includes networks/ASN that contain it.{% else %}Combined from {{ sightings|length }} source{{ 's' if sightings|length != 1 }}.{% endif %}</div>
   </div>
+  {% endif %}
 </section>
 <nav class="subnav" aria-label="On this page">
   <a href="#why">Verdict</a><a href="#timeline">Timeline{% if history %} <span class="faint">{{ history|length }}</span>{% endif %}</a>
@@ -72,6 +79,17 @@
   <div class="facts" style="margin:10px 0"><span>Added <b>{{ kev.date_added }}</b></span><span>Fix due (US federal) <b>{{ kev.due_date }}</b></span></div>
   <p class="small"><b>Required action:</b> {{ kev.action }}</p>
   {% if kev.notes %}<p class="small muted" style="overflow-wrap:anywhere">{{ kev.notes }}</p>{% endif %}
+</section>
+{% endif %}
+
+{% if type_ == 'cve' %}
+<section class="panel" style="margin-top:18px">
+  <div class="panel-head"><h2>Chance of exploitation (EPSS)</h2>{% if epss_info %}<span class="small faint">scores of {{ epss_info.date }}, model {{ epss_info.model }}, by <a href="https://www.first.org/epss/" target="_blank" rel="noopener">FIRST.org</a></span>{% endif %}</div>
+  {% if forecast %}<p><b>{{ epss_chance(forecast.chance) }}</b> in the next 30 days, {{ epss_rank(forecast.percentile) }}.
+    {% if kev and forecast.chance < epss_low %}The forecast is low, but this CVE is already being exploited, so follow the CISA entry above.{% endif %}</p>
+  <p class="small muted">A forecast to help you order the work, not evidence of an attack.</p>
+  {% elif epss_info %}<p class="muted">No score for this CVE yet. That says nothing about how dangerous it is.</p>
+  {% else %}<p class="muted">The scores have not been downloaded yet.</p>{% endif %}
 </section>
 {% endif %}
 
@@ -97,7 +115,7 @@
           {% set how = {'same': 'not added: same operator', 'floor': 'a minimum, not added', 'tor': 'not counted for Tor exits', 'retired': 'no longer counted'}.get(s.role) %}
           {% if how %}<div class="small faint">{{ how }}</div>{% endif %}</td></tr>{% endfor %}
       </tbody></table></div>
-    {% else %}<div class="empty"><b>No feed lists this {{ type_labels.get(type_, type_)|lower }} directly.</b>{% if networks or asn_ind %}But it sits inside a listed network, shown on the right.{% endif %}</div>{% endif %}
+    {% else %}<div class="empty">{% set kind = type_labels.get(type_, type_) %}<b>No feed lists this {{ kind|lower if kind[1]|lower == kind[1] else kind }} directly.</b>{% if networks or asn_ind %}But it sits inside a listed network, shown on the right.{% endif %}</div>{% endif %}
     <div style="padding:0 16px 14px">
     {% if tags %}<div style="margin-top:12px">{{ taglist(tags, 20) }}</div>{% endif %}
     {% if techniques %}

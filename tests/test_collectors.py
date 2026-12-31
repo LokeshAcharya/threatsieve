@@ -57,7 +57,7 @@ class Base(unittest.TestCase):
         for p in (
             mock.patch.object(httpx, "Client", self.server.client),
             mock.patch.object(store.ioc, "is_public_ip", lambda v: v.startswith(("192.0.2.", "198.51.100."))),
-            mock.patch.dict(collectors.FLOOR, {"cisa-kev": 3, "iptoasn": 1, "tranco": 1, "umbrella": 1}),
+            mock.patch.dict(collectors.FLOOR, {"cisa-kev": 3, "epss": 3, "iptoasn": 1, "tranco": 1, "umbrella": 1}),
             mock.patch.object(db, "now", lambda: self.t),
         ):
             p.start()
@@ -66,7 +66,17 @@ class Base(unittest.TestCase):
     def clean(self):
         enrich.forget_failures()
         with db.session() as con:
-            for t in ("indicator", "feed_state", "kev", "report", "retry_item", "allow_domain", "enrichment", "quota"):
+            for t in (
+                "indicator",
+                "feed_state",
+                "kev",
+                "epss",
+                "report",
+                "retry_item",
+                "allow_domain",
+                "enrichment",
+                "quota",
+            ):
                 con.execute(f"DELETE FROM {t}")  # noqa: S608 - fixed names
             con.execute("DELETE FROM meta WHERE key <> 'history_since'")
 
@@ -109,6 +119,7 @@ class DownloadTests(Base):
         """Loops over all parsers, so a new feed is covered without a new test."""
         with db.session() as con:
             con.execute("INSERT INTO kev(cve) VALUES('CVE-2020-0001')")
+            con.execute("INSERT INTO epss VALUES('CVE-2020-0001',0.5,0.9)")
             con.execute("INSERT INTO allow_domain VALUES('example.com',1,'tranco')")
             con.execute("INSERT OR REPLACE INTO asn_range VALUES(1,2,64500,NULL,'TEST')")
         with mock.patch.object(config, "api_key", return_value="k"):
@@ -121,7 +132,7 @@ class DownloadTests(Base):
                         self.server.pages[url] = body
                         self.t += 2 * HOUR
                         self.assertEqual(collectors.run(feed)["status"], "error")
-        for table in ("kev", "allow_domain", "asn_range"):
+        for table in ("kev", "epss", "allow_domain", "asn_range"):
             self.assertGreaterEqual(self.one(f"SELECT count(*) FROM {table}"), 1, table)  # noqa: S608 - fixed names
 
     def test_a_table_does_not_shrink_by_half_unless_it_stays_that_way(self):

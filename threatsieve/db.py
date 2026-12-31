@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS kev (
     ransomware   TEXT, description TEXT, action TEXT, notes TEXT
 );
 
+CREATE TABLE IF NOT EXISTS epss (
+    cve        TEXT PRIMARY KEY,
+    chance     REAL NOT NULL,  -- of being exploited in the next 30 days, 0 to 1
+    percentile REAL NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS watch (
     value  TEXT PRIMARY KEY,
     type   TEXT NOT NULL,
