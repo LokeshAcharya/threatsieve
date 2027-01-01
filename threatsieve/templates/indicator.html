@@ -83,6 +83,7 @@
 {% endif %}
 
 {% if type_ == 'cve' %}
+{% include "_cve.html" %}
 <section class="panel" style="margin-top:18px">
   <div class="panel-head"><h2>Chance of exploitation (EPSS)</h2>{% if epss_info %}<span class="small faint">scores of {{ epss_info.date }}, model {{ epss_info.model }}, by <a href="https://www.first.org/epss/" target="_blank" rel="noopener">FIRST.org</a></span>{% endif %}</div>
   {% if forecast %}<p><b>{{ epss_chance(forecast.chance) }}</b> in the next 30 days, {{ epss_rank(forecast.percentile) }}.

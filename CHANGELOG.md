@@ -9,6 +9,9 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor v
 - EPSS, the estimated chance that a CVE is exploited in the next 30 days, from FIRST.org's daily file. It is on every
   CVE page, in the search results, the terminal lookup and `/api/lookup`, and the list of exploited CVEs can be sorted
   by it. It does not change verdicts.
+- CVE pages show the CVE record: description, severity (CVSS), affected products and versions, CISA's assessment,
+  weakness and links. It comes from CIRCL's public service, without a key, and is kept for a day. Opening a CVE page
+  sends the CVE number there, unless automatic lookups are off in Settings.
 - The terminal lookup and `/api/lookup` say whether a CVE is in CISA's list of exploited vulnerabilities.
 
 ### Fixed

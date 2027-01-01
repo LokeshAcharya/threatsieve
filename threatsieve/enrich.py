@@ -18,7 +18,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from . import USER_AGENT, config, db, ioc, scoring, store
+from . import USER_AGENT, config, cverecord, db, ioc, scoring, store
 
 log = logging.getLogger("threatsieve.enrich")
 HOUR = 3600
@@ -123,11 +123,23 @@ PROVIDERS = [
         24 * HOUR,
         "https://bazaar.abuse.ch/",
     ),
+    # Shown as its own panel on CVE pages, not as a card. CIRCL allows 20 a minute; the daily limit is ours.
+    Provider(
+        "circl",
+        "CIRCL",
+        ("cve",),
+        "none",
+        2000,
+        "day",
+        24 * HOUR,
+        "https://vulnerability.circl.lu/",
+        per_minute=20,
+    ),
 ]
 BY_ID = {p.id: p for p in PROVIDERS}
 # Looked up automatically when an indicator page opens (generous quotas only). The others
 # (GreyNoise 50/week, CrowdSec, VirusTotal 4/min, urlscan, Pulsedive) run when you click.
-AUTO = {"internetdb", "otx", "abuseipdb", "threatfox", "urlhaus", "malwarebazaar"}
+AUTO = {"internetdb", "otx", "abuseipdb", "threatfox", "urlhaus", "malwarebazaar", "circl"}
 KEY_NAME = {"threatfox": "abusech", "urlhaus": "abusech", "malwarebazaar": "abusech"}
 
 
@@ -335,6 +347,8 @@ def _call(p: Provider, type_: str, value: str, key: str, client: httpx.Client) -
         r = client.post(
             "https://mb-api.abuse.ch/api/v1/", data={"query": "get_info", "hash": value}, headers={"Auth-Key": key}
         )
+    elif p.id == "circl":
+        return _circl(value, client)
     else:
         raise ValueError(p.id)
     try:
@@ -342,6 +356,20 @@ def _call(p: Provider, type_: str, value: str, key: str, client: httpx.Client) -
     except ValueError:
         data = {"_text": r.text[:300]}
     return r.status_code, data if isinstance(data, dict) else {"_list": data}
+
+
+def _circl(cve: str, client: httpx.Client) -> tuple[int, dict]:
+    """Only the parts the page shows are kept. An unknown CVE is answered with 200 and {}."""
+    if not cverecord.CVE_ID.fullmatch(cve):  # it becomes part of the address
+        return 404, {}
+    r = client.get(f"https://vulnerability.circl.lu/api/vulnerability/{cve}")
+    if r.status_code != 200:
+        return r.status_code, {}
+    try:
+        record = cverecord.summary(r.json(), cve)
+    except ValueError:
+        return 502, {"_error": "CIRCL sent something that is not a CVE record."}
+    return (200, record) if record else (404, {})
 
 
 TF_API = "https://threatfox-api.abuse.ch/api/v1/"
@@ -387,7 +415,7 @@ def _threatfox(type_: str, value: str, key: str, client: httpx.Client) -> tuple[
     return status, data
 
 
-NOT_FOUND_OK = {"internetdb", "greynoise", "crowdsec", "pulsedive", "virustotal", "otx"}
+NOT_FOUND_OK = {"circl", "internetdb", "greynoise", "crowdsec", "pulsedive", "virustotal", "otx"}
 
 
 def lookup(p: Provider, type_: str, value: str, force: bool = False) -> dict:
@@ -560,7 +588,7 @@ def card(p: Provider, type_: str, value: str, res: dict) -> dict:
         "fields": [],
         "lists": [],
         "verdict": None,
-        "link": _link(p, type_, value),
+        "link": link(p, type_, value),
         "fetched_at": res.get("fetched_at"),
         "error": d.get("_error"),
     }
@@ -762,7 +790,7 @@ def card(p: Provider, type_: str, value: str, res: dict) -> dict:
     return out
 
 
-def _link(p: Provider, type_: str, value: str) -> str | None:
+def link(p: Provider, type_: str, value: str) -> str | None:
     from urllib.parse import quote
 
     v = quote(value, safe="")
@@ -777,6 +805,7 @@ def _link(p: Provider, type_: str, value: str) -> str | None:
         "pulsedive": f"https://pulsedive.com/indicator/?ioc={base64.b64encode(value.encode()).decode()}",
         "threatfox": f"https://threatfox.abuse.ch/browse.php?search=ioc%3A{v}",
         "urlhaus": f"https://urlhaus.abuse.ch/browse.php?search={v}",
+        "circl": f"https://vulnerability.circl.lu/vuln/{v}",
         "malwarebazaar": f"https://bazaar.abuse.ch/browse.php?search=sha256%3A{v}"
         if type_ == "sha256"
         else f"https://bazaar.abuse.ch/browse.php?search={v}",

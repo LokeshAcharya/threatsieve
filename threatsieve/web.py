@@ -416,7 +416,10 @@ def indicator(request: Request, type_: str, value: str):
         )
         history_since = db.get_meta(con, "history_since")
         providers = []
+        record = _cve_record(con, value, auto=auto_lookups) if type_ == "cve" else None
         for p in enrich.applicable(type_):
+            if p.id == "circl":
+                continue  # has its own panel
             c = enrich.cached(con, p, type_, value)
             has_key = bool(enrich.key_for(p)) or p.key != "required"
             auto = (p.id in enrich.AUTO and has_key and auto_lookups) or bool(c and c["fresh"])
@@ -443,6 +446,7 @@ def indicator(request: Request, type_: str, value: str):
         forecast=forecast,
         epss_info=epss_info,
         epss_low=epss.LOW,
+        record=record,
         providers=providers,
         watched=watched,
         benign=benign,
@@ -624,6 +628,25 @@ def _related(con, type_, value, ind, asn_info) -> list[tuple[str, list[dict]]]:
 
 
 # ---------- enrichment cards (htmx partials) ----------
+def _cve_record(con, cve: str, res: dict | None = None, auto: bool = False) -> dict:
+    """The CVE record panel: what is stored, and what the lookup that just ran said (res).
+    When a new lookup fails, the older answer stays on the page."""
+    p = enrich.BY_ID["circl"]
+    c = enrich.cached(con, p, "cve", cve)
+    problem = ""
+    if config.DEMO and not c:
+        problem = config.DEMO_OFF
+    elif res and res["state"] not in ("ok", "notfound"):
+        problem = res["data"].get("_error") or "Today's limit for this lookup is used up."
+    return {
+        "data": c["data"] if c else None,
+        "fetched_at": c["fetched_at"] if c else None,
+        "load": bool(auto and p.id in enrich.AUTO and not config.DEMO and not (c and c["fresh"])),
+        "problem": problem,
+        "link": enrich.link(p, "cve", cve),
+    }
+
+
 # POST only: a lookup spends quota and sends the value to a provider, which a link or image must never do.
 @app.post("/enrich/{pid}/{type_}/{value:path}", response_class=HTMLResponse)
 def enrich_card(request: Request, pid: str, type_: str, value: str, refresh: bool = False):
@@ -632,6 +655,10 @@ def enrich_card(request: Request, pid: str, type_: str, value: str, refresh: boo
         return HTMLResponse("", status_code=404)
     res = enrich.lookup(p, type_, value, force=refresh)
     with db.session() as con:
+        if p.id == "circl":
+            return tpl.TemplateResponse(
+                request, "_cve.html", {"record": _cve_record(con, value, res), "value": value, "demo": config.DEMO}
+            )
         left = enrich.quota_left(con, p)
     resp = tpl.TemplateResponse(
         request, "_card.html", {"c": enrich.card(p, type_, value, res), "type_": type_, "value": value, "left": left}
@@ -1212,6 +1239,8 @@ def settings_test(pid: str):
     if not p:
         return HTMLResponse("unknown", status_code=404)
     t = "ip" if "ip" in p.types else "md5"
+    if t not in p.types:
+        return HTMLResponse("unknown", status_code=404)
     res = enrich.lookup(p, t, TEST_VALUES[t], force=True)
     st = res["state"]
     if st in ("ok", "notfound"):

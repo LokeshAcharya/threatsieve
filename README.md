@@ -23,7 +23,7 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries, EPSS scores
 |---|---|
 | **Collect** | 32 free feeds. 27 work without an account: 14 through [IntelMQ](https://github.com/certtools/intelmq) bots, the rest through built-in collectors, such as IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, EPSS, the CIRCL OSINT MISP feed and 8 security-research blogs. The other five (three from abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
 | **Score** | Each source has a weight and a freshness half-life. Sources combine with noisy-OR, one vote per operator, so two lists from the same operator do not count twice. Popular sites (Tranco, Umbrella) and known research scanners are capped unless strong feeds disagree, and anything on your own allowlist scores 0. The indicator page shows how each source counted. |
-| **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 11 lookup services, quota-aware and cached. Private and reserved IPs are never sent to them. |
+| **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 12 lookup services, quota-aware and cached. CVE pages show the severity, affected products, CISA KEV and EPSS. Private and reserved IPs are never sent to them. |
 | **Cases** | Group the indicators of one investigation, paste whole reports to extract IOCs (defanged ones too), keep a timeline of notes, and close a case with a resolution. Export as CSV, STIX 2.1 or a MISP event. |
 | **Threat reports** | New articles from Check Point, Microsoft, Securelist, Proofpoint, The DFIR Report, Unit 42, ESET and SANS ISC. It extracts IOCs and MITRE ATT&CK techniques, skips reference links and known benign hashes ([MISP warninglists](https://github.com/MISP/misp-warninglists)), and lists CVEs separately. |
 | **Watch** | A watchlist for your own IPs and domains, plus an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
@@ -59,7 +59,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 241 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
+- **Tests:** 258 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
 
 ## Commands
 
@@ -96,7 +96,8 @@ Feed data is downloaded to `var/` on your machine and is not part of this reposi
 forbid redistribution (for example Spamhaus), so the blocklist exports are meant for your own network.
 IntelMQ (AGPL-3.0) runs as a separate program. Bundled reference data: MISP warninglists (CC0 1.0), the
 Public Suffix List private section (MPL 2.0), and the IANA TLD list; the demo adds nine entries
-of CISA's KEV catalogue (CC0 1.0) with their EPSS scores. EPSS scores are published free of charge by
+of CISA's KEV catalogue (CC0 1.0) with their EPSS scores and CVE records (© The MITRE Corporation, under the
+[CVE terms of use](https://www.cve.org/Legal/TermsOfUse)). CVE records come from [CIRCL](https://vulnerability.circl.lu/). EPSS scores are published free of charge by
 [FIRST.org](https://www.first.org/epss/).
 
 ## Licence

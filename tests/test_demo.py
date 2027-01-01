@@ -3,6 +3,7 @@
 import contextlib
 import io
 import ipaddress
+import json
 import os
 import tempfile
 import unittest
@@ -81,6 +82,13 @@ class DemoDataTests(unittest.TestCase):
         self.assertGreater(len(rows), 5)
         for r in rows:
             self.assertEqual([k for k in r.keys() if r[k] in (None, "")], [], r["cve"])  # noqa: SIM118 - sqlite3.Row
+        records = self.con.execute(
+            "SELECT value, data FROM enrichment WHERE provider='circl' AND type='cve'"
+        ).fetchall()
+        self.assertEqual({r["value"] for r in records}, {r["cve"] for r in rows})
+        for r in records:
+            data = json.loads(r["data"])
+            self.assertTrue(data["description"] and data["scores"] and data["_state"] == "ok", r["value"])
 
     def test_the_story_scores_as_intended(self):
         v = dict(self.con.execute("SELECT value, verdict FROM indicator").fetchall())

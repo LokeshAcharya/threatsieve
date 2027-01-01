@@ -1,0 +1,49 @@
+{% from "macros.html" import icon %}
+{% set d = record.data %}
+{% set url = "/enrich/circl/cve/" ~ value|urlencode %}
+{% macro versions(p) %}
+  {%- set shown = p.except or p.versions -%}
+  {%- set first = shown if shown|length <= 12 else shown[:8] -%}
+  {%- if p.except %}every version except: {% endif -%}
+  {%- if shown %}{{ first|join(', ') }}{% if shown|length > first|length %}<details><summary>{{ shown|length - 8 }} more</summary>{{ shown[8:]|join(', ') }}</details>{% endif %}
+  {%- elif p.commits %}given as source code commits; see the full record
+  {%- else %}not stated{% endif -%}
+{% endmacro %}
+{% macro products(list) %}
+<div style="overflow-x:auto"><table>
+  <thead><tr><th>Affected product</th><th>Affected versions</th></tr></thead>
+  <tbody>{% for p in list %}<tr><td><b>{{ p.product|replace('_', ' ') }}</b>{% if p.vendor %}<div class="small muted">{{ p.vendor }}</div>{% endif %}</td><td class="small">{{ versions(p) }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endmacro %}
+<section class="panel cve-record" id="cve-record" style="margin-top:18px"{% if record.load %} hx-post="{{ url }}" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
+  <div class="panel-head"><h2>About this CVE</h2><span class="small faint">
+    {%- if d and d.publisher %}record by {{ d.publisher }}, changed {{ d.updated }}, {% endif %}from <a href="{{ record.link|weblink }}" target="_blank" rel="noopener">CIRCL</a>{% if record.fetched_at %} {{ ago(record.fetched_at) }}{% endif %}
+    {%- if record.fetched_at and not demo %} <button class="btn sm ghost" title="Get it again" aria-label="Get the CVE record again" hx-post="{{ url }}?refresh=1" hx-target="#cve-record" hx-swap="outerHTML"><span class="when-idle">{{ icon("refresh") }}</span><span class="when-busy">…</span></button>{% endif -%}
+  </span></div>
+  {% if record.problem %}<p class="small muted">{{ 'Could not get it again: ' if d is not none }}{{ record.problem }}</p>{% endif %}
+  {% if d is none %}
+    {% if record.load %}<p class="small muted">Asking CIRCL for the description, severity and affected products…</p><div class="skeleton" style="width:60%"></div>
+    {% else %}{% if not demo %}<p class="muted">The description, severity and affected products come from CIRCL, a public service. Getting them sends this CVE number there.</p>
+    <button class="btn sm primary" hx-post="{{ url }}?refresh=1" hx-target="#cve-record" hx-swap="outerHTML"><span class="when-idle">Get them</span><span class="when-busy">Asking…</span></button>{% endif %}{% endif %}
+  {% elif d._state == 'notfound' %}<p class="muted">CIRCL has no record of this number. It may be reserved and not published yet, or mistyped.</p>
+  {% elif d.withdrawn %}<p><b>This CVE was withdrawn.</b></p><p class="muted text">{{ d.withdrawn }}</p>
+  {% else %}
+    {% if d.title %}<p><b>{{ d.title }}</b></p>{% endif %}
+    {% if d.description|length > 900 %}<p class="muted text">{{ d.description|truncate(700) }}</p><details><summary>Full description</summary><p class="muted text">{{ d.description }}</p></details>
+    {% else %}<p class="muted text">{{ d.description or 'The record has no description.' }}</p>{% endif %}
+    <dl class="kv">
+      <dt>Severity</dt><dd>{% for s in d.scores %}<div><span class="pill c-{{ 'bad' if s.score >= 7 else 'warn' if s.score >= 4 else 'neutral' }}">{{ s.score }}{{ ' ' ~ s.label if s.label }}</span> CVSS {{ s.version }} by {{ s.by }} <span class="mono small faint">{{ s.vector }}</span></div>{% else %}<span class="muted">no CVSS score in the record</span>{% endfor %}</dd>
+      {% if d.assessment %}{% set a = d.assessment %}<dt>CISA says</dt><dd>{{ {'active': 'exploited', 'poc': 'public proof of concept, no attacks known', 'none': 'no attacks or public proof of concept known'}.get(a.exploitation, a.exploitation) }}
+        {%- if a.automatable in ('yes', 'no') %}; attacks {{ 'can' if a.automatable == 'yes' else 'cannot' }} be automated{% endif %}
+        {%- if a.impact in ('total', 'partial') %}; {{ a.impact }} technical impact{% endif %} <span class="faint">(assessed {{ a.date }})</span></dd>{% endif %}
+      {% if d.weaknesses %}<dt>Weakness</dt><dd>{% for w in d.weaknesses %}<div>{{ w }}</div>{% endfor %}</dd>{% endif %}
+      <dt>Published</dt><dd>{{ d.published or 'not stated' }}</dd>
+    </dl>
+    {% if d.products %}{{ products(d.products[:6]) }}
+      {% if d.products|length > 6 %}<details><summary>{{ d.products_total - 6 }} more products</summary>{{ products(d.products[6:]) }}{% if d.products_total > d.products|length %}<p class="small muted">The first {{ d.products|length }} are shown; the full record has all of them.</p>{% endif %}</details>{% endif %}
+      {% if d.products_by == 'CISA' %}<p class="small muted">The products come from CISA, because the publisher of the record named none.</p>{% endif %}
+    {% else %}<p class="small muted">The record does not name the affected products; see the description.</p>{% endif %}
+    {% if d.suppliers %}<p class="small muted">Other suppliers list affected products of their own: {% for who, n in d.suppliers.items() %}{{ who }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}. See the <a href="{{ record.link|weblink }}" target="_blank" rel="noopener">full record</a>.</p>{% endif %}
+    {% if d.links %}<dl class="kv"><dt>Links</dt><dd>{% for l in d.links %}<div><a href="{{ l.url|weblink }}" target="_blank" rel="noopener">{{ l.url|truncate(90, True) }}</a>{% if l.kind %} <span class="faint">{{ l.kind }}</span>{% endif %}</div>{% endfor %}</dd></dl>{% endif %}
+  {% endif %}
+</section>

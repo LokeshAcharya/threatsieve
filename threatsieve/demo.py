@@ -8,8 +8,8 @@ or block a real host:
   names example.com / example.net / example.org        (RFC 2606)
 Malware families, organisations and report titles are fictional; the reports are credited to
 "Demo data (fictional)", never to a real publisher. Hashes are SHA-256 of "threatsieve-demo-N".
-Three kinds of real, public reference data are used as published: CISA KEV entries, their EPSS scores of
-one day, and MITRE ATT&CK technique names (copied, not invented).
+Real, public reference data is used as published, not invented: CISA KEV entries with their CVE records and the
+EPSS scores of one day, and MITRE ATT&CK technique names.
 
 Run through ./threatsieve.sh demo, which uses its own data folder (var/demo) and never touches var/.
 """
@@ -37,6 +37,8 @@ ASNS = [  # start network, AS number, country, name
 
 # CISA Known Exploited Vulnerabilities entries, exactly as CISA lists them (public domain, CC0 1.0).
 KEV = json.loads((Path(__file__).parent / "data" / "demo_kev.json").read_text())
+# Their CVE records as CIRCL served them on 2027-01-01, in the short form cverecord.summary() makes.
+CVE_RECORDS = json.loads((Path(__file__).parent / "data" / "demo_cve.json").read_text())["records"]
 
 # Their EPSS scores as FIRST.org published them on this day: chance of exploitation in 30 days, percentile.
 EPSS_INFO = {"model": "v2026.06.15", "date": "2026-12-30"}
@@ -104,7 +106,7 @@ class _Seeder:
         return self.rng.sample(hosts, count)
 
 
-def _reference(con) -> None:
+def _reference(con, now: int) -> None:
     for net, asn, cc, name in ASNS:
         n = ipaddress.ip_network(net)
         con.execute(
@@ -120,6 +122,10 @@ def _reference(con) -> None:
     )
     con.executemany("INSERT OR REPLACE INTO epss(cve, chance, percentile) VALUES(?,?,?)", EPSS)
     db.set_meta(con, "epss", json.dumps(EPSS_INFO))
+    con.executemany(
+        "INSERT OR REPLACE INTO enrichment(provider, type, value, fetched_at, ok, data) VALUES('circl','cve',?,?,1,?)",
+        [(cve, now, json.dumps({**record, "_state": "ok"})) for cve, record in CVE_RECORDS.items()],
+    )
     con.executemany("INSERT OR REPLACE INTO attack_technique(id, name, tactics) VALUES(?,?,?)", ATTACK)
     # Reserved names stand in for the top-sites list, so the allowlist cap shows up in the demo.
     con.executemany(
@@ -399,7 +405,7 @@ def seed(con, now: int | None = None, rng_seed: int = 2026) -> dict:
     now = now or db.now()
     s = _Seeder(con, now, random.Random(rng_seed))  # noqa: S311 - seeded for repeatable demo data, not security
     with con:
-        _reference(con)
+        _reference(con, now)
         _indicators(s)
         _reports(s)
         _feed_state(s)

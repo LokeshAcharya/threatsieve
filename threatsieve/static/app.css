@@ -268,6 +268,11 @@ form.inline{display:inline}
 .lk details summary::-webkit-details-marker{display:none}
 .lk details summary::before{content:"▸ ";color:var(--faint)}
 .lk details[open] summary::before{content:"▾ "}
+.cve-record p.text{white-space:pre-line;overflow-wrap:anywhere;margin-bottom:12px}
+.cve-record .kv{margin:12px 0}
+.cve-record details summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin:6px 0}
+.cve-record table td{vertical-align:top}
+.cve-record table th:first-child,.cve-record table td:first-child{padding-left:0;width:38%}
 .lk ul{margin:4px 0 0;padding-left:16px;font-size:12.5px;color:var(--ink2)}
 .lk li{margin:2px 0;overflow-wrap:anywhere}
 .lk .acts{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px;color:var(--faint);white-space:nowrap}
