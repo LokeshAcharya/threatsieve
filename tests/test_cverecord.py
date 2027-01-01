@@ -195,7 +195,9 @@ class PageTests(Base):
         self.assertIn('hx-post="/enrich/circl/cve/CVE-2024-3400" hx-trigger="load"', self.page(PANOS))
         self.answer = (200, FX[PANOS])
         part = self.post(PANOS).text
-        self.assertEqual(self.asked, [("https://vulnerability.circl.lu/api/vulnerability/CVE-2024-3400", {})])
+        url, sent = self.asked[0]
+        self.assertEqual(url, "https://vulnerability.circl.lu/api/vulnerability/CVE-2024-3400")
+        self.assertIn("(+https://github.com/LokeshAcharya/threatsieve)", sent["headers"]["User-Agent"])
         for html in (part, self.page(PANOS)):
             self.assertIn("10.0 Critical</span> CVSS 3.1 by palo alto", html)
             self.assertIn("10.2.0 before 10.2.9-h1, 11.0.0 before", html)

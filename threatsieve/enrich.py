@@ -18,7 +18,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
-from . import USER_AGENT, config, cverecord, db, ioc, scoring, store
+from . import USER_AGENT, USER_AGENT_CONTACT, config, cverecord, db, ioc, scoring, store
 
 log = logging.getLogger("threatsieve.enrich")
 HOUR = 3600
@@ -362,7 +362,10 @@ def _circl(cve: str, client: httpx.Client) -> tuple[int, dict]:
     """Only the parts the page shows are kept. An unknown CVE is answered with 200 and {}."""
     if not cverecord.CVE_ID.fullmatch(cve):  # it becomes part of the address
         return 404, {}
-    r = client.get(f"https://vulnerability.circl.lu/api/vulnerability/{cve}")
+    # CIRCL's API policy asks for a contact address: https://vulnerability.circl.lu/.well-known/api-policy.json
+    r = client.get(
+        f"https://vulnerability.circl.lu/api/vulnerability/{cve}", headers={"User-Agent": USER_AGENT_CONTACT}
+    )
     if r.status_code != 200:
         return r.status_code, {}
     try:
