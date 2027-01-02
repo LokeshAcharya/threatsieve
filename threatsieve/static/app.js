@@ -1,6 +1,6 @@
 // Page behaviour for every page. Loaded with "defer", so the page is parsed when it runs.
 {
-  const go = {o: '/', i: '/indicators', c: '/cases', w: '/watchlist', p: '/products', r: '/reports', f: '/feeds', s: '/settings', k: '/kev', b: '/exports'};
+  const go = {o: '/', d: '/brief', i: '/indicators', c: '/cases', w: '/watchlist', p: '/products', r: '/reports', f: '/feeds', s: '/settings', k: '/kev', b: '/exports'};
   let gAt = 0;
   document.addEventListener('keydown', e => {
     const t = e.target.tagName;
@@ -49,6 +49,7 @@
   });
   // small behaviours set in the templates by id or data-* (the Content-Security-Policy allows no on...= attributes)
   document.getElementById('menu').addEventListener('click', () => document.body.classList.toggle('menu-open'));
+  document.querySelectorAll('[data-print]').forEach(b => b.addEventListener('click', () => print()));
   document.getElementById('keys-open').addEventListener('click', () => document.getElementById('keys').showModal());
   document.addEventListener('submit', e => {
     if (e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault();

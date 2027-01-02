@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "macros.html" import scorebar, ilink %}
+{% block title %}Daily brief{% endblock %}
+{% block content %}
+{% set mark = {'bad': 'Urgent', 'warn': 'Look into it', 'ok': 'Fine', 'neutral': 'Note'} %}
+<div class="brief">
+<div class="head"><div><h1>Daily brief</h1><p>{{ period }}{% if demo %} · demo data{% endif %}</p></div>
+  <div class="row no-print">
+    <span class="seg" role="group" aria-label="Period">{% for d in periods %}<a href="/brief?days={{ d }}"{% if d == b.days %} class="on" aria-current="true"{% endif %}>{{ '24 hours' if d == 1 else d ~ ' days' }}</a>{% endfor %}</span>
+    <button class="btn sm" type="button" data-copy="{{ text }}">Copy as text</button>
+    <button class="btn sm" type="button" data-print>Print</button>
+  </div></div>
+
+<section class="panel" aria-labelledby="bottom-line"><h2 id="bottom-line">Bottom line</h2>
+  <ul class="points">{% for level, point in b.points %}<li><i class="dotc c-{{ level }}" role="img" aria-label="{{ mark[level] }}"></i><span>{{ point }}</span></li>{% endfor %}</ul>
+</section>
+
+{% if b.cves %}
+<section class="panel flush"><div class="panel-head"><h2>New CVEs for what you run</h2><a class="no-print" href="/products">Review</a></div>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>CVE</th><th>You run</th><th>Affected versions</th><th>Status</th><th class="right">EPSS</th></tr></thead>
+    <tbody>{% for c in b.cves[:8] %}<tr>
+      <td class="nowrap">{{ ilink('cve', c.cve) }}</td>
+      <td>{{ c.products|join(', ')|truncate(90, True) }}{% if c.level != 'exact' %} <span class="tag">similar name</span>{% endif %}
+        {% if c.action %}<div class="small muted">CISA: {{ c.action|truncate(220) }}</div>{% endif %}</td>
+      <td class="small">{% if c.affected %}<span class="pill v-malicious">affected</span>{% else %}<span class="tag">not clear</span>{% endif %} <span class="muted">{{ stated(c.names, c.version) or 'not stated' }}</span></td>
+      <td class="small">{% if c.why == 'kev' %}<span class="nowrap">Exploited, listed {{ c.date_added }}</span>{% if c.ransomware == 'Known' %} <span class="pill v-malicious">Ransomware</span>{% endif %}{% else %}Likely to be exploited{% endif %}</td>
+      <td class="right nowrap">{{ epss_chance(c.chance) }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if b.cves|length > 8 %}<p class="small muted">and {{ b.cves|length - 8 }} more on the page <a href="/products">What I run</a></p>{% endif %}
+</section>
+{% endif %}
+
+{% if b.watch %}
+<section class="panel flush"><div class="panel-head"><h2>Your watchlist</h2><a class="no-print" href="/watchlist">Watchlist</a></div>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>Watched</th><th>Listed</th><th>By</th><th>Since</th><th>Score</th></tr></thead>
+    <tbody>{% for w in b.watch[:8] %}{% for h in w.hits[:3] %}<tr>
+      <td>{% if loop.first %}{{ ilink(w.type, w.value) }}{% if w.note %}<div class="small muted">{{ w.note }}</div>{% endif %}{% if w.hits|length > 3 %}<div class="small faint">{{ w.hits|length }} hits, 3 shown</div>{% endif %}{% endif %}</td>
+      <td class="val">{{ ilink(h.type, h.value) }}</td>
+      <td class="small">{% for f in h.feeds[:3] %}{{ feed_label(f) }}{{ ', ' if not loop.last }}{% endfor %}{% if h.feeds|length > 3 %} and {{ h.feeds|length - 3 }} more{% endif %}</td>
+      <td class="nowrap small">{{ ago(h.newest) }}{% if h.new %} <span class="pill v-malicious">new</span>{% endif %}</td>
+      <td>{{ scorebar(h.score, h.verdict) }}</td></tr>{% endfor %}{% endfor %}</tbody></table></div>
+  {% if b.watch|length > 8 %}<p class="small muted">and {{ b.watch|length - 8 }} more on the page <a href="/watchlist">Watchlist</a></p>{% endif %}
+</section>
+{% endif %}
+
+<section class="panel flush"><div class="panel-head"><h2>New malicious indicators{% if b.total %} · {{ num(b.total) }}{% endif %}</h2><a class="no-print" href="/indicators?verdict=malicious&amp;sort=new">All new</a></div>
+  {% if b.new %}
+  {% if b.first_days %}<p class="small muted">This tool started to collect on {{ utc(b.first_days) }}, so its first lists count as new.</p>{% endif %}
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>Kind</th><th>Highest scores</th><th>Reported by</th><th>Malware</th><th>Score</th></tr></thead>
+    <tbody>{% for k in b.new %}{% for r in k.rows %}<tr>
+      <td class="nowrap">{% if loop.first %}{{ kind_label(k.kind) }}<div class="small muted">{{ num(k.total) }} new</div>{% endif %}</td>
+      <td class="val"><a class="mono" href="{{ ind_url(r.type, r.value) }}" title="{{ r.value }}">{{ r.value|truncate(46, True) }}</a></td>
+      <td class="small">{{ feed_label(r.feeds[0]) if r.feeds }}{% if r.feeds|length > 1 %} and {{ r.feeds|length - 1 }} more{% endif %}</td>
+      <td class="small">{{ r.malware|truncate(28, True) }}</td>
+      <td>{{ scorebar(r.score, r.verdict) }}</td></tr>{% endfor %}{% endfor %}</tbody></table></div>
+  {% if b.malware %}<p class="small">Malware named most: {% for name, n in b.malware %}{{ name|truncate(28, True) }} <span class="faint">{{ num(n) }}</span>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+  {% else %}<div class="empty"><b>None in this period</b>{{ 'The feeds delivered, and nothing new scored 70 or more.' if b.complete else 'The data is not complete, see the bottom line.' }}</div>{% endif %}
+</section>
+
+{% if b.kev %}
+<section class="panel flush"><div class="panel-head"><h2>{{ 'Also new' if b.cves else 'New' }} on CISA's list of exploited CVEs</h2><a class="no-print" href="/kev">All</a></div>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>CVE</th><th>Product</th><th>Added</th><th class="right">EPSS</th></tr></thead>
+    <tbody>{% for k in b.kev[:8] %}<tr>
+      <td class="nowrap">{{ ilink('cve', k.cve) }}</td>
+      <td>{{ k.vendor }} {{ k.product }}{% if k.mine %} <span class="tag">{{ 'not your version' if k.mine.affected is false else 'you run this' if k.mine.level == 'exact' else 'similar name' }}</span>{% endif %}</td>
+      <td class="nowrap small">{{ k.date_added }}{% if k.ransomware == 'Known' %} <span class="pill v-malicious">Ransomware</span>{% endif %}</td>
+      <td class="right nowrap">{{ epss_chance(k.chance) }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if b.kev|length > 8 %}<p class="small muted">and {{ b.kev|length - 8 }} more on the page <a href="/kev">Exploited CVEs</a></p>{% endif %}
+</section>
+{% endif %}
+
+{% if b.problems %}
+<section class="panel flush"><div class="panel-head"><h2>Feeds that need attention</h2><a class="no-print" href="/feeds">Feeds</a></div>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>Status</th><th>Feed</th><th>Reason</th></tr></thead>
+    <tbody>{% for f in b.problems[:8] %}<tr><td class="nowrap"><span class="pill dot h-{{ f.status }}">{{ f.status }}</span></td><td class="nowrap">{{ f.feed.name }}</td><td class="small muted">{{ f.message|truncate(140) }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if b.problems|length > 8 %}<p class="small muted">and {{ b.problems|length - 8 }} more on the page <a href="/feeds">Feeds</a></p>{% endif %}
+</section>
+{% endif %}
+
+<p class="small muted" style="margin:0">{{ marking }}: this page names your products and addresses, so share it only inside your organisation. Feed data is for your own use; several providers forbid passing it on.</p>
+</div>
+{% endblock %}

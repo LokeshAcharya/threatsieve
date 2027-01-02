@@ -28,8 +28,8 @@
   --mono:"Plex Mono",ui-monospace,"JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
   --sans:"Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
 }
-/* dark tokens: used for the toggle and for "system" when the OS is dark */
-:root[data-theme=dark]{
+/* dark tokens: used for the toggle and for "system" when the OS is dark; never on paper */
+@media screen{:root[data-theme=dark]{
   color-scheme:dark;
   --bg:#111113; --panel:#18191b; --panel2:#212225; --hover:#212225;
   --line:#2e3135; --line2:#363a3f; --line3:#43484e;
@@ -43,8 +43,8 @@
   --ctx:#4ccce6; --ctx-bg:#082c36; --ctx-line:#045468; --ctx-solid:#00a2c7;
   --ok:#3dd68c; --ok-bg:#132d21; --ok-line:#20573e; --ok-solid:#30a46c;
   --unk:#b0b4ba; --unk-bg:#212225; --unk-line:#363a3f; --unk-solid:#696e77;
-}
-@media (prefers-color-scheme:dark){
+}}
+@media screen and (prefers-color-scheme:dark){
   :root:not([data-theme=light]){
     color-scheme:dark;
     --bg:#111113; --panel:#18191b; --panel2:#212225; --hover:#212225;
@@ -448,3 +448,30 @@ dialog.keys::backdrop{background:rgba(0,0,0,.35)}
 dialog.keys dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0;font-size:13px}
 dialog.keys kbd{font:11.5px var(--mono);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--ink2)}
 @media (max-width:860px){.subnav{top:56px;overflow-x:auto}.tl-axis{left:120px}.tl-row{grid-template-columns:120px minmax(0,1fr)}.rel-list{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- daily brief: reads like a page, prints like one ---------- */
+.brief{max-width:980px;display:grid;gap:14px}
+.brief .head{margin-bottom:0}
+.brief .panel.flush > p{padding:0 16px}
+.brief td{vertical-align:top}
+ul.points{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:15px}
+ul.points li{display:grid;grid-template-columns:8px minmax(0,1fr);gap:11px}
+ul.points .dotc{margin-top:8px}
+@media screen and (max-width:860px){.brief table{min-width:660px}}
+@media print{
+  @page{margin:14mm}
+  .side,.top,.no-print{display:none!important}
+  .shell,.main{display:block;min-height:0}
+  .content{padding:0;max-width:none}
+  body{background:#fff;font-size:12px}
+  a{color:inherit}
+  tr,.notice,ul.points li{break-inside:avoid}
+  h2,.panel-head,thead{break-after:avoid}
+  .panel{border:0;border-top:1px solid var(--line2);border-radius:0;padding-left:0;padding-right:0}
+  .panel.flush > .panel-head,.brief .panel.flush > p{padding-left:0;padding-right:0}
+  .panel.flush table td:first-child,.panel.flush table th:first-child{padding-left:0}
+  td,th,td.val{padding-top:3px;padding-bottom:3px;font-size:11.5px}
+  .score .bar{display:none}
+  .score{min-width:0}
+  .dotc{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import sqlite3
 import time
@@ -241,6 +242,29 @@ def asn_for_ip(con, ip: str) -> dict | None:
     if row and row["end"] >= start and row["asn"]:
         return {"asn": row["asn"], "country": row["country"], "name": row["name"]}
     return None
+
+
+def containing_networks(con, ip: str) -> list[dict]:
+    """Listed networks that this address is in, the highest score first."""
+    start, _ = ioc.v4_range("ip", ip)
+    rows = []
+    if start is not None:
+        rows = con.execute(
+            """SELECT id,type,value,score,verdict FROM indicator WHERE type='cidr'
+                              AND net_start<=? AND net_end>=? ORDER BY score DESC LIMIT 10""",
+            (start, start),
+        ).fetchall()
+    else:
+        try:
+            addr = ipaddress.ip_address(ip)
+            for r in con.execute(
+                "SELECT id,type,value,score,verdict FROM indicator WHERE type='cidr' AND value LIKE '%:%'"
+            ):
+                if addr in ipaddress.ip_network(r["value"], strict=False):
+                    rows.append(r)
+        except ValueError:
+            pass
+    return [dict(r) for r in rows]
 
 
 def timer():

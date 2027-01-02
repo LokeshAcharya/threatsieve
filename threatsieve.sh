@@ -8,6 +8,7 @@
 #   ./threatsieve.sh status      show what is running
 #   ./threatsieve.sh logs        follow the logs
 #   ./threatsieve.sh lookup X    look up an IP/domain/URL/hash/CVE from the terminal
+#   ./threatsieve.sh brief [N]   the daily brief as plain text, for the last 1, 3 or 7 days
 #   ./threatsieve.sh update      fetch all feeds now
 #   ./threatsieve.sh backup      copy the database and settings to var/backups/ (safe while running; has your API keys)
 #   ./threatsieve.sh restore D   put backup folder D back (stop the tool first; current data is kept aside)
@@ -356,6 +357,7 @@ case "${1:-run}" in
   status) cmd_status ;;
   logs) cmd_logs ;;
   lookup) shift; [[ $# -gt 0 ]] || die "Usage: ./threatsieve.sh lookup <value>"; exec "$PY" -m threatsieve.cli lookup "$@" ;;
+  brief) shift; exec "$PY" -m threatsieve.cli brief "$@" ;;
   update) cmd_update ;;
   backup) shift; exec "$PY" -m threatsieve.cli backup "$@" ;;
   restore) shift; [[ $# -gt 0 ]] || { ls -1 "$VAR/backups" 2>/dev/null; die "Usage: ./threatsieve.sh restore <backup folder>"; }

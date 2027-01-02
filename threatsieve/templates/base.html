@@ -8,10 +8,10 @@
 <script src="/static/theme.js?v={{ version }}-1"></script>
 <link rel="preload" href="/static/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css?v={{ version }}-8">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}-9">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
 <script src="/static/htmx.min.js" defer></script>
-<script src="/static/app.js?v={{ version }}-1" defer></script>
+<script src="/static/app.js?v={{ version }}-2" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -19,6 +19,7 @@
     <a class="brand" href="/">{{ icon('logo') }}<span>Threatsieve<small>v{{ version }} · local</small></span></a>
     <nav class="nav" aria-label="Main">
       <a href="/" class="{{ 'on' if nav == 'dashboard' }}">{{ icon('dash') }}Overview</a>
+      <a href="/brief" class="{{ 'on' if nav == 'brief' }}">{{ icon('day') }}Daily brief</a>
       <a href="/indicators" class="{{ 'on' if nav in ('indicators', 'search') }}">{{ icon('list') }}Indicators</a>
       <a href="/cases" class="{{ 'on' if nav == 'cases' }}">{{ icon('case') }}Cases{% if open_case_count %}<span class="count">{{ open_case_count }}</span>{% endif %}</a>
       <a href="/watchlist" class="{{ 'on' if nav == 'watchlist' }}">{{ icon('eye') }}Watchlist{% if watch_hits %}<span class="badge" title="Watched items found in feeds">{{ watch_hits }}</span>{% endif %}</a>
@@ -62,6 +63,7 @@
   <dl>
     <dt><kbd>/</kbd></dt><dd>Search or paste</dd>
     <dt><kbd>g</kbd> <kbd>o</kbd></dt><dd>Overview</dd>
+    <dt><kbd>g</kbd> <kbd>d</kbd></dt><dd>Daily brief</dd>
     <dt><kbd>g</kbd> <kbd>i</kbd></dt><dd>Indicators</dd>
     <dt><kbd>g</kbd> <kbd>c</kbd></dt><dd>Cases</dd>
     <dt><kbd>g</kbd> <kbd>w</kbd></dt><dd>Watchlist</dd>

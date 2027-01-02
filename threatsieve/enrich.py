@@ -19,6 +19,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 
 from . import USER_AGENT, USER_AGENT_CONTACT, config, cverecord, db, ioc, scoring, store
+from .feeds import FEEDS_BY_ID
 
 log = logging.getLogger("threatsieve.enrich")
 HOUR = 3600
@@ -813,6 +814,17 @@ def link(p: Provider, type_: str, value: str) -> str | None:
         if type_ == "sha256"
         else f"https://bazaar.abuse.ch/browse.php?search={v}",
     }.get(p.id)
+
+
+def feed_label(fid: str) -> str:
+    """The name of whatever reported a sighting: a feed, a lookup or the certificate watch."""
+    if fid == "ct-watch":
+        return "Certificate watch (your keywords)"
+    if fid.startswith("enrich:"):
+        p = BY_ID.get(fid.split(":", 1)[1])
+        return f"{p.label} (lookup)" if p else fid
+    f = FEEDS_BY_ID.get(fid)
+    return f.name if f else fid
 
 
 def ago(ts: int | None) -> str:

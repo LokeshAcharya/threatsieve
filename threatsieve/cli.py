@@ -2,6 +2,7 @@
 
 python -m threatsieve.cli init              create databases, IntelMQ config folders, runtime.yaml
 python -m threatsieve.cli lookup <value>    look an indicator up in the local data
+python -m threatsieve.cli brief [1|3|7]      the daily brief as plain text, for the last 1, 3 or 7 days
 python -m threatsieve.cli collect [feed]    run built-in collectors now (all, or one)
 python -m threatsieve.cli collect-intelmq   start every IntelMQ collector not run in the last hour
 python -m threatsieve.cli aggregate         merge pending IntelMQ events
@@ -58,6 +59,16 @@ def cmd_lookup(value: str) -> int:
                 if e
                 else "  EPSS: no score"
             )
+    return 0
+
+
+def cmd_brief(days: str) -> int:
+    from . import brief
+
+    if days not in map(str, brief.PERIODS):
+        print(f"The period is {', '.join(map(str, brief.PERIODS))} days, not '{days}'", file=sys.stderr)
+        return 2
+    print(brief.text(brief.build(int(days))))
     return 0
 
 
@@ -135,12 +146,14 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 1
     cmd, rest = argv[0], argv[1:]
-    if cmd in ("collect", "collect-intelmq", "aggregate", "rescore"):
-        db.init()  # these write: make sure an older database has the current tables
+    if cmd in ("collect", "collect-intelmq", "aggregate", "rescore", "brief"):
+        db.init()  # these need every table: bring an older database up to date
     if cmd == "init":
         cmd_init()
     elif cmd == "lookup" and rest:
         return cmd_lookup(" ".join(rest))
+    elif cmd == "brief":
+        return cmd_brief(rest[0] if rest else "1")
     elif cmd == "collect":
         cmd_collect(rest[0] if rest else None)
     elif cmd == "collect-intelmq":

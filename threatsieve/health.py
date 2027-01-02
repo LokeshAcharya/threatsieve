@@ -20,6 +20,7 @@ CATCHUP_EVENTS = 1000  # events waiting to be merged that make the numbers visib
 # Events arrive in bursts and are merged every 15 s, so the queue dips between batches. Catching up ends
 # only after it has stayed quiet longer than one merge cycle (seen live: dips to ~800 mid catch-up).
 CATCHUP_QUIET = 20
+PROBLEMS = ("error", "stale", "unchanged")  # need the user's attention, the worst first
 _last_busy = 0.0
 
 _status_cache: dict = {"t": 0.0, "data": {}}

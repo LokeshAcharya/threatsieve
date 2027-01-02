@@ -28,6 +28,7 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries, CVE records
 | **Cases** | Group the indicators of one investigation, paste whole reports to extract IOCs (defanged ones too), keep a timeline of notes, and close a case with a resolution. Export as CSV, STIX 2.1, a MISP event or a plain list. |
 | **Threat reports** | New articles from Check Point, Microsoft, Securelist, Proofpoint, The DFIR Report, Unit 42, ESET and SANS ISC. It extracts IOCs and MITRE ATT&CK techniques, skips reference links and known benign hashes ([MISP warninglists](https://github.com/MISP/misp-warninglists)), and lists CVEs separately. |
 | **Watch** | "What I run": list the products and versions you use, and the overview tells you when a CVE that affects them is newly exploited (CISA KEV) or likely to be (EPSS of 50% or more). Versions are compared with the affected ones published by ENISA and NVD. The list is never sent anywhere. Also a watchlist for your own IPs and domains, and an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
+| **Daily brief** | One page for the last 1, 3 or 7 days: first what concerns you (new CVEs for what you run, listings of your own addresses, failing feeds), then the new malicious indicators by kind and malware name. It says so when the data is old or a source is missing. It prints cleanly, and as text (`./threatsieve.sh brief`) its addresses are defanged. |
 | **Export** | nftables, ipset, hosts/Pi-hole, plain list, CSV, STIX 2.1, and a **MISP feed** that a MISP instance can subscribe to. Private, reserved, allowlisted and scanner addresses are left out of blocklists. |
 
 ![Indicator page, dark theme](docs/screenshots/indicator-dark.png)
@@ -62,7 +63,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 316 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
+- **Tests:** 342 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
 
 ## Commands
 
@@ -71,6 +72,7 @@ so it can feed them.
 ./threatsieve.sh --background  start without a terminal;  ./threatsieve.sh stop  to stop
 ./threatsieve.sh status        what is running;  ./threatsieve.sh logs  to follow the logs
 ./threatsieve.sh lookup X      look up an indicator from the terminal
+./threatsieve.sh brief [N]     the daily brief as plain text, for the last 1, 3 or 7 days
 ./threatsieve.sh update        fetch all feeds now
 ./threatsieve.sh backup        copy the database and settings to var/backups/ (includes your API keys)
 ./threatsieve.sh restore D     put backup folder D back (stop the tool first)
@@ -84,7 +86,7 @@ so it can feed them.
 To update: `./threatsieve.sh stop`, `./threatsieve.sh backup`, `git pull`, `./threatsieve.sh install`, then start it
 again. What changed is in the [changelog](CHANGELOG.md).
 
-Keyboard: `/` search · `g o` overview · `g i` indicators · `g c` cases · `g r` reports · `?` all shortcuts.
+Keyboard: `/` search · `g o` overview · `g d` daily brief · `g i` indicators · `g c` cases · `g r` reports · `?` all shortcuts.
 
 ## Stack
 

@@ -317,7 +317,7 @@ def news(con) -> list[dict]:
         for m in matches(con, recent[start : start + 500]):
             for c in m["cves"]:
                 if c["new"]:
-                    one = out.setdefault(c["cve"], {**c, "products": []})
+                    one = out.setdefault(c["cve"], {**c, "products": [], "version": m["version"]})
                     one["products"].append(label(m))
                     one["affected"] = one["affected"] or c["affected"]
     return sorted(out.values(), key=lambda c: (not c["affected"], c["why"] != "kev", c["level"] != "exact", c["cve"]))

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import os
@@ -24,6 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import (
     __version__,
     aggregator,
+    brief,
     cases,
     collectors,
     config,
@@ -42,6 +42,7 @@ from . import (
     scoring,
     store,
     warninglists,
+    watch,
     webguard,
 )
 from .feeds import CATEGORY_LABELS, FEEDS, FEEDS_BY_ID
@@ -60,16 +61,6 @@ VERDICT_ORDER = ["malicious", "suspicious", "low", "scanner", "context", "allowl
 
 
 # ---------- template helpers ----------
-def _feed_label(fid: str) -> str:
-    if fid == "ct-watch":
-        return "Certificate watch (your keywords)"
-    if fid.startswith("enrich:"):
-        p = enrich.BY_ID.get(fid.split(":", 1)[1])
-        return f"{p.label} (lookup)" if p else fid
-    f = FEEDS_BY_ID.get(fid)
-    return f.name if f else fid
-
-
 def _num(n) -> str:
     try:
         return f"{int(n):,}"
@@ -85,7 +76,7 @@ tpl.env.globals.update(
     ago=enrich.ago,
     utc=enrich.utc,
     num=_num,
-    feed_label=_feed_label,
+    feed_label=enrich.feed_label,
     ind_url=ind_url,
     type_labels=ioc.TYPE_LABELS,
     verdict_labels=scoring.VERDICT_LABELS,
@@ -213,7 +204,7 @@ def dashboard(request: Request):
     healthy = sum(1 for f in feeds if f["status"] == "ok")
     waiting = sum(1 for f in feeds if f["enabled"] and f["status"] == "nokey")  # not broken, just no key yet
     enabled = sum(1 for f in feeds if f["enabled"]) - waiting
-    problems = [f for f in feeds if f["status"] in ("error", "stale", "unchanged")]
+    problems = [f for f in feeds if f["status"] in health.PROBLEMS]
     pending = aggregator.pending_events()
     with db.session() as con:
         running = products.running(con, [k["cve"] for k in d["kev"]])
@@ -230,6 +221,23 @@ def dashboard(request: Request):
         running=running,
         pending=pending,
         verdict_order=VERDICT_ORDER,
+    )
+
+
+# ---------- daily brief ----------
+@app.get("/brief", response_class=HTMLResponse)
+def brief_page(request: Request, days: int = 1):
+    b = brief.build(days)
+    return page(
+        request,
+        "brief.html",
+        b=b,
+        text=brief.text(b),
+        period=brief.period(b),
+        periods=brief.PERIODS,
+        kind_label=brief.kind_label,
+        marking=brief.MARKING,
+        stated=products.stated,
     )
 
 
@@ -276,7 +284,7 @@ def _bulk(found: list[tuple[str, str]]) -> list[dict]:
             extra = ""
             score, verdict = (r["score"], r["verdict"]) if r else (0, "unknown")
             if t == "ip":
-                nets = _containing_networks(con, v)
+                nets = store.containing_networks(con, v)
                 if nets and verdict in ("unknown", "low", "context"):
                     extra = f"inside {nets[0]['value']} ({nets[0]['verdict']})"
             if t in ("domain", "url"):
@@ -305,28 +313,6 @@ def _bulk(found: list[tuple[str, str]]) -> list[dict]:
 
 def _feeds_of(con, iid: int) -> list[str]:
     return [x[0] for x in con.execute("SELECT feed FROM sighting WHERE indicator_id=? ORDER BY last_seen DESC", (iid,))]
-
-
-def _containing_networks(con, ip: str) -> list[dict]:
-    start, _ = ioc.v4_range("ip", ip)
-    rows = []
-    if start is not None:
-        rows = con.execute(
-            """SELECT id,type,value,score,verdict FROM indicator WHERE type='cidr'
-                              AND net_start<=? AND net_end>=? ORDER BY score DESC LIMIT 10""",
-            (start, start),
-        ).fetchall()
-    else:
-        try:
-            addr = ipaddress.ip_address(ip)
-            for r in con.execute(
-                "SELECT id,type,value,score,verdict FROM indicator WHERE type='cidr' AND value LIKE '%:%'"
-            ):
-                if addr in ipaddress.ip_network(r["value"], strict=False):
-                    rows.append(r)
-        except ValueError:
-            pass
-    return [dict(r) for r in rows]
 
 
 # ---------- indicator page ----------
@@ -359,7 +345,7 @@ def indicator(request: Request, type_: str, value: str):
         sightings.sort(key=lambda s: (-s["contrib"], -s["last_seen"]))
         networks, asn_info, asn_ind, inherited = [], None, None, []
         if type_ == "ip":
-            networks = _containing_networks(con, value)
+            networks = store.containing_networks(con, value)
             for n in networks:
                 inherited += [dict(x, detail=x["detail"]) for x in store.sightings_of(con, n["id"])]
             asn_info = store.asn_for_ip(con, value)
@@ -1054,52 +1040,8 @@ def misp_event(min_score: int, event_uuid: str):
 
 # ---------- watchlist ----------
 def _watch_matches(limit: int | None = None) -> list[dict]:
-    out = []
     with db.session() as con:
-        for w in con.execute("SELECT * FROM watch ORDER BY added DESC").fetchall():
-            hits = []
-            if w["type"] == "ip":
-                r = con.execute(
-                    "SELECT type,value,score,verdict FROM indicator WHERE type='ip' AND value=? AND score>0",
-                    (w["value"],),
-                ).fetchall()
-                hits = [dict(x) for x in r] + [n for n in _containing_networks(con, w["value"]) if n["score"] > 0]
-            elif w["type"] == "cidr":
-                s, e = ioc.v4_range("cidr", w["value"])
-                if s is not None:
-                    hits = [
-                        dict(x)
-                        for x in con.execute(
-                            """SELECT type,value,score,verdict FROM indicator
-                               WHERE type='ip' AND net_start BETWEEN ? AND ?
-                           AND score>0 ORDER BY score DESC LIMIT 50""",
-                            (s, e),
-                        )
-                    ]
-            elif w["type"] in ("domain", "url"):
-                d = w["value"] if w["type"] == "domain" else ioc.url_host(w["value"])
-                hits = [
-                    dict(x)
-                    for x in con.execute(
-                        """SELECT type,value,score,verdict FROM indicator WHERE score>0 AND
-                       ((type='domain' AND (value=? OR value LIKE ?)) OR (type='url' AND (host=? OR host LIKE ?)))
-                       ORDER BY score DESC LIMIT 50""",
-                        (d, "%." + d, d, "%." + d),
-                    )
-                ]
-            else:
-                hits = [
-                    dict(x)
-                    for x in con.execute(
-                        "SELECT type,value,score,verdict FROM indicator WHERE type=? AND value=? AND score>0",
-                        (w["type"], w["value"]),
-                    )
-                ]
-            if hits or limit is None:
-                out.append({"w": dict(w), "hits": hits})
-            if limit and len(out) >= limit:
-                break
-    return out
+        return watch.matches(con, limit)
 
 
 _watch_cache = {"t": 0.0, "n": 0}
@@ -1397,7 +1339,7 @@ def api_lookup(q: str):
     with db.session() as con:
         r = con.execute("SELECT * FROM indicator WHERE type=? AND value=?", (t, v)).fetchone()
         sightings = store.sightings_of(con, r["id"]) if r else []
-        nets = _containing_networks(con, v) if t == "ip" else []
+        nets = store.containing_networks(con, v) if t == "ip" else []
         asn = store.asn_for_ip(con, v) if t == "ip" else None
         cve = {}
         if t == "cve":

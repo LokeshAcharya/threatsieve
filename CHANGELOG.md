@@ -6,6 +6,10 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor v
 
 ### Added
 
+- Daily brief: one page for the last 1, 3 or 7 days. It starts with the bottom line: new CVEs for what you run, listings
+  of your own addresses, feeds that fail. Then come the new malicious indicators, counted by kind and malware name, and
+  new entries of CISA's list. If the data is old or a source is missing, it says so instead of "nothing new". Print it,
+  copy it as text with defanged addresses, or get that text in the terminal with `./threatsieve.sh brief`.
 - "What I run": list the vendors and products you use. The overview tells you when a CVE for one of them enters CISA's
   list of exploited vulnerabilities, or when its estimated chance of exploitation reaches 50%. The list stays on your
   computer.
