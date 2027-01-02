@@ -6,8 +6,8 @@ Threatsieve runs on one computer for one person. The web page and API listen on 
 
 - API keys (`var/settings.json`)
 - cases, notes and the watchlist: they show what you are investigating
-- the "What I run" list: it tells an attacker which products to aim at. It is matched on your computer and not sent
-  to any service
+- the "What I run" list with your versions: it tells an attacker what to aim at. It is matched on your computer and not
+  sent to any service. ENISA and NVD are asked about every exploited or likely CVE, whatever is on your list
 - correct verdicts and blocklists, because other tools may act on them
 - lookup quotas, and the fact that you looked something up
 

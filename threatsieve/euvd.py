@@ -1,4 +1,4 @@
-"""Vendor and product names of exploited and high-EPSS CVEs, from ENISA's EU Vulnerability Database (EUVD).
+"""Products and affected versions of exploited and high-EPSS CVEs, from ENISA's EU Vulnerability Database (EUVD).
 
 CISA often names products loosely ("Multiple Products", "Chromium V8") and EPSS has no names at all. ENISA lists
 the products of each CVE and can be asked for all exploited and all high-EPSS CVEs at once. So the names of every
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 import httpx
@@ -21,6 +20,7 @@ from .epss import HIGH
 
 API = "https://euvdservices.enisa.europa.eu/api/"
 PAGE = 100  # the most ENISA returns at once
+PAUSE = 0.5  # seconds before each request; they are sent one at a time
 MAX_PAGES = 200  # 46 pages of high EPSS and 20 of exploited CVEs on 2027-01-02
 UNSTATED = {"", "-", "n/a", "unknown", "[unknown]", "unspecified"}
 # Words that come and go in a vendor's name: "Apache" and "Apache Software Foundation", "SAP" and "SAP SE".
@@ -29,7 +29,7 @@ _FILLER = {
     *("networks", "project", "se", "software", "systems", "technologies", "the"),
 }
 
-Names = set[tuple[str, str]]  # (vendor, product); vendor "" = not known
+Names = dict[tuple[str, str], list[str]]  # (vendor, product): affected versions; vendor "" = not known
 
 
 @lru_cache(maxsize=50_000)
@@ -38,11 +38,16 @@ def vendor_words(name: str) -> tuple[str, ...]:
     return tuple(w for w in words if w not in _FILLER) or words
 
 
+@lru_cache(maxsize=50_000)
+def _letters(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name.casefold())
+
+
 def same_vendor(a: str, b: str) -> bool:
     """Also true for "Check Point" and "checkpoint", "Samsung" and "Samsung Mobile"."""
     x, y = vendor_words(a), vendor_words(b)
     n = min(len(x), len(y))
-    return n > 0 and (x[:n] == y[:n] or "".join(x) == "".join(y))
+    return n > 0 and (x[:n] == y[:n] or "".join(x) == "".join(y) or _letters(a) == _letters(b))
 
 
 def names(entry: dict) -> tuple[str, Names]:
@@ -55,12 +60,12 @@ def names(entry: dict) -> tuple[str, Names]:
     cve = next(a for a in [*entry["aliases"].split(), ""] if not a or CVE_ID.fullmatch(a))
     vendors = [v["vendor"]["name"].strip() for v in entry["enisaIdVendor"]]
     vendors = [v for v in vendors if v.casefold() not in UNSTATED]
-    found = {
-        ((p["product"].get("vendor") or {}).get("name", "").strip(), p["product"]["name"].strip())
-        for p in entry["enisaIdProduct"]
-    }
+    found: dict[tuple[str, str], set[str]] = {}
+    for p in entry["enisaIdProduct"]:
+        key = (p["product"].get("vendor") or {}).get("name", "").strip(), p["product"]["name"].strip()
+        found.setdefault(key, set()).add((p.get("product_version") or "").strip()[:1000])
     text = " ".join([entry["description"], entry["references"], entry["assigner"], *(p for _, p in found)])
-    text = re.sub(r"[\W_]+", "", text.casefold())
+    text = _letters(text)
 
     def vendor(v: str) -> str:
         if v.casefold() not in UNSTATED and any(same_vendor(v, x) for x in vendors):
@@ -69,13 +74,25 @@ def names(entry: dict) -> tuple[str, Names]:
             return vendors[0]
         return v if v.casefold() not in UNSTATED and "".join(vendor_words(v)) in text else ""
 
-    return cve, {(vendor(v)[:200], p[:300]) for v, p in found if p.casefold() not in UNSTATED}
+    out: Names = {}
+    for (v, p), versions in found.items():
+        if p.casefold() not in UNSTATED:
+            out.setdefault((vendor(v)[:200], p[:300]), []).extend(versions)
+    return cve, {k: sorted(set(v)) for k, v in out.items()}
+
+
+class Refused(RuntimeError):
+    """ENISA does not want more requests now. Its documentation names no limit; one user was locked out after 50,000
+    entries (DependencyTrack/vuln-db issue 37). This tool reads about 6,500 once a month."""
 
 
 def _get(client: httpx.Client, path: str, **params) -> httpx.Response:
     for wait in (2, None):
+        time.sleep(PAUSE)
         try:
             r = client.get(API + path, params=params)
+            if r.status_code in (403, 429):
+                raise Refused(f"ENISA refuses requests for now (HTTP {r.status_code})")
             if r.status_code < 500:
                 return r
         except httpx.TransportError:
@@ -87,20 +104,19 @@ def _get(client: httpx.Client, path: str, **params) -> httpx.Response:
 
 
 def _search(client: httpx.Client, **query) -> list[dict]:
-    def page(n: int) -> dict:
+    """All pages, one after the other."""
+    items, pages, n = [], 1, 0
+    while n < pages:
         r = _get(client, "search", **query, size=PAGE, page=n)
         r.raise_for_status()
         d = r.json()
         if not isinstance(d, dict) or not isinstance(d.get("items"), list) or not isinstance(d.get("total"), int):
             raise ValueError("ENISA's answer has another format than this tool knows")  # noqa: TRY004 - bad data
-        return d
-
-    first = page(0)
-    pages = -(-first["total"] // PAGE)
-    if pages > MAX_PAGES:
-        raise ValueError(f"ENISA returned {first['total']:,} entries; the filter seems to be ignored")
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        return [*first["items"], *(e for d in pool.map(page, range(1, pages)) for e in d["items"])]
+        pages, n = -(-d["total"] // PAGE), n + 1
+        if pages > MAX_PAGES:
+            raise ValueError(f"ENISA returned {d['total']:,} entries; the filter seems to be ignored")
+        items += d["items"]
+    return items
 
 
 def everything(client: httpx.Client) -> dict[str, Names]:

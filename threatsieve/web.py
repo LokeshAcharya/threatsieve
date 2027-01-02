@@ -36,6 +36,7 @@ from . import (
     health,
     ioc,
     misp,
+    nvd,
     products,
     reports,
     scoring,
@@ -1202,11 +1203,15 @@ def products_page(request: Request, msg: str = "", show: int = 0):
                 "new": new,
                 "kev": sum(c["why"] == "kev" for c in m["cves"]),
                 "epss": sum(c["why"] == "epss" for c in m["cves"]),
-                "possible": sum(c["level"] != "exact" for c in m["cves"]),
+                "hurt": sum(c["affected"] is True for c in m["cves"]),
+                "safe": sum(c["affected"] is False for c in m["cves"]),
             }
+            # Names that are only similar, the most frequent first: the user can say whether they are meant
+            similar = Counter(c["listed"] for c in m["cves"] if c["level"] != "exact")
+            m["similar"] = [(n, k) for n, k in similar.most_common() if "multiple" not in n.casefold()]
             m["rows"] = m["cves"][: SHOWN_ALL if m["id"] == show else max(SHOWN, min(new, SHOWN_ALL))]
             m["suggest"] = [] if m["cves"] else products.closest(products.products_of(con, m["vendor"]), m["product"])
-        unnamed, likely = products.unnamed(con)
+        unnamed = products.unnamed(con)
         vendors = products.vendors(con)
     return page(
         request,
@@ -1215,7 +1220,8 @@ def products_page(request: Request, msg: str = "", show: int = 0):
         msg=msg,
         show=show,
         unnamed=unnamed,
-        likely=likely,
+        stated=products.stated,
+        nvd_notice=nvd.NOTICE,
         vendors=vendors,
         high=epss.HIGH,
     )
@@ -1229,10 +1235,10 @@ def product_names(request: Request, vendor: str = ""):
 
 
 @app.post("/products/add")
-def product_add(vendor: str = Form(""), product: str = Form("")):
+def product_add(vendor: str = Form(""), product: str = Form(""), version: str = Form("")):
     try:
         with db.session() as con:
-            pid, new = products.add(con, vendor, product)
+            pid, new = products.add(con, vendor, product, version)
     except ValueError as exc:
         return RedirectResponse("/products?msg=" + quote(str(exc)), status_code=303)
     _news_cache["t"] = 0
@@ -1241,6 +1247,27 @@ def product_add(vendor: str = Form(""), product: str = Form("")):
         "/products?msg=" + quote(f"Added {name}." if new else f"{name} is already on your list.") + f"#p{pid}",
         status_code=303,
     )
+
+
+@app.post("/products/version")
+def product_version(product_id: int = Form(...), version: str = Form("")):
+    msg = "Version saved." if version.strip() else "Version removed."
+    try:
+        with db.session() as con:
+            products.set_version(con, product_id, version)
+    except ValueError as exc:
+        msg = str(exc)
+    _news_cache["t"] = 0
+    return RedirectResponse(f"/products?msg={quote(msg)}#p{product_id}", status_code=303)
+
+
+@app.post("/products/name")
+def product_name(product_id: int = Form(...), name: str = Form(...), same: str = Form("")):
+    """Is a similar name the user's product? same = yes, no, or empty to take the answer back."""
+    with db.session() as con:
+        products.answer(con, product_id, name, {"yes": True, "no": False}.get(same))
+    _news_cache["t"] = 0
+    return RedirectResponse(f"/products#p{product_id}", status_code=303)
 
 
 @app.post("/products/remove")

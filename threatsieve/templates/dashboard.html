@@ -23,7 +23,7 @@
 {% endif %}
 {% if new_cves %}
 <div class="notice bad toast">{{ icon('box') }}<div><b>New for what you run.</b>
-  {% for c in new_cves[:4] %}<a class="mono" href="{{ ind_url('cve', c.cve) }}">{{ c.cve }}</a> ({{ c.products|join(', ')|truncate(60, True) }}{{ ', similar name' if c.level != 'exact' }}{{ ', likely to be exploited' if c.why != 'kev' }}){{ ', ' if not loop.last }}{% endfor %}{% if new_cves|length > 4 %} and {{ new_cves|length - 4 }} more{% endif %}
+  {% for c in new_cves[:4] %}<a class="mono" href="{{ ind_url('cve', c.cve) }}">{{ c.cve }}</a> ({{ c.products|join(', ')|truncate(60, True) }}{{ ', similar name' if c.level != 'exact' }}{{ ', your version is affected' if c.affected }}{{ ', likely to be exploited' if c.why != 'kev' }}){{ ', ' if not loop.last }}{% endfor %}{% if new_cves|length > 4 %} and {{ new_cves|length - 4 }} more{% endif %}
   · <a href="/products">Review</a></div></div>
 {% endif %}
 {% include "_catchup.html" %}
@@ -66,7 +66,7 @@
       <div style="padding:7px 0;border-top:1px solid var(--line)">
         <div class="row" style="gap:8px"><a class="mono small" href="{{ ind_url('cve', k.cve) }}">{{ k.cve }}</a>
           {% if k.ransomware == 'Known' %}<span class="pill v-malicious">ransomware</span>{% endif %}<span class="spacer"></span><span class="small faint mono">{{ k.date_added }}</span></div>
-        <div class="small muted">{{ k.vendor }} {{ k.product }}{% if k.cve in running %} <a class="pill v-scanner" href="/products">{{ 'you run this' if running[k.cve].level == 'exact' else 'you may run this' }}</a>{% endif %}</div>
+        <div class="small muted">{{ k.vendor }} {{ k.product }}{% if k.cve in running %} {% with r = running[k.cve] %}<a class="{{ 'tag' if r.affected is false else 'pill v-malicious' if r.affected else 'pill v-scanner' }}" href="/products">{{ 'not your version' if r.affected is false else 'you run this' if r.level == 'exact' else 'you may run this' }}{{ ': affected' if r.affected }}</a>{% endwith %}{% endif %}</div>
       </div>
       {% else %}<div class="empty"><b>KEV catalog not loaded yet</b></div>{% endfor %}
     </section>

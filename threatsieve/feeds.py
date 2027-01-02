@@ -335,6 +335,19 @@ FEEDS: list[Feed] = [
         homepage="https://euvd.enisa.europa.eu/",
         note="Products of exploited and high-EPSS CVEs, for What I run. Your own list is not sent.",
     ),
+    # At most 450 CVEs each time, until all are read (a few hours after the first start). Then mostly none.
+    Feed(
+        "nvd",
+        "NVD products and versions",
+        "NIST",
+        "https://services.nvd.nist.gov/rest/json/cves/2.0",
+        "native",
+        "reference",
+        0,
+        15 * 60,
+        homepage="https://nvd.nist.gov/",
+        note="Second source for the same CVEs, and the only one for many older ones. Your own list is not sent.",
+    ),
     Feed(
         "tranco",
         "Tranco top sites (allowlist)",

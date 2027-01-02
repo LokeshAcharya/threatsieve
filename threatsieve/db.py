@@ -118,15 +118,25 @@ CREATE TABLE IF NOT EXISTS my_product (
     id      INTEGER PRIMARY KEY,
     vendor  TEXT NOT NULL COLLATE NOCASE,
     product TEXT NOT NULL COLLATE NOCASE,   -- '' = everything by this vendor
+    version TEXT NOT NULL DEFAULT '',       -- '' = not stated; "10.2.7, 11.0.3" = two in use
     added   INTEGER NOT NULL,
     UNIQUE(vendor, product)
 );
-CREATE TABLE IF NOT EXISTS cve_product (    -- names from ENISA (euvd.py)
-    cve     TEXT NOT NULL,
-    vendor  TEXT NOT NULL,                  -- '' = not known
-    product TEXT NOT NULL,                  -- '' = ENISA names no product for this CVE
-    PRIMARY KEY (cve, vendor, product)
+CREATE TABLE IF NOT EXISTS my_product_name (  -- the user's answer to "is this similar name yours too?"
+    product_id INTEGER NOT NULL REFERENCES my_product(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL COLLATE NOCASE,
+    same       INTEGER NOT NULL,              -- 1 = the same product, 0 = another one
+    PRIMARY KEY (product_id, name)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cve_product (    -- names from ENISA (euvd.py) and NVD (nvd.py)
+    cve      TEXT NOT NULL,
+    source   TEXT NOT NULL,                 -- enisa | nvd
+    vendor   TEXT NOT NULL,                 -- '' = not known
+    product  TEXT NOT NULL,                 -- '' = this source names no product for this CVE
+    versions TEXT NOT NULL,                 -- JSON list of the affected versions, as the source writes them
+    ts       INTEGER NOT NULL,              -- when it was read
+    PRIMARY KEY (cve, source, vendor, product)
+);
 CREATE TABLE IF NOT EXISTS cve_news (
     cve  TEXT NOT NULL,
     why  TEXT NOT NULL,                     -- kev: CISA lists it | epss: its score became high
@@ -271,9 +281,15 @@ def session(path: Path = config.DB_PATH):
 
 def prepare(con) -> None:
     """Create missing tables and bring an older database up to date. Safe to run on every start."""
+    columns = {r[1] for r in con.execute("PRAGMA table_info(cve_product)")}
+    if columns and "versions" not in columns:  # downloaded names only; they are read again, now with versions
+        con.execute("DROP TABLE cve_product")
+        con.execute("DELETE FROM meta WHERE key='euvd:all'")
     con.executescript(SCHEMA)
     if "collected_at" not in {r[1] for r in con.execute("PRAGMA table_info(sighting)")}:
         con.execute("ALTER TABLE sighting ADD COLUMN collected_at INTEGER")
+    if "version" not in {r[1] for r in con.execute("PRAGMA table_info(my_product)")}:
+        con.execute("ALTER TABLE my_product ADD COLUMN version TEXT NOT NULL DEFAULT ''")
     if con.execute("SELECT 1 FROM sighting WHERE collected_at IS NULL LIMIT 1").fetchone():
         # Rows from before the column existed (or written by an older version after a downgrade). Lists were
         # stored with the fetch time. For archive feeds it is unknown: count from today, which only keeps more.

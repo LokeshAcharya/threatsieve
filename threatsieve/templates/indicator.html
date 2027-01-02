@@ -6,7 +6,7 @@
   <div>
     <div class="row" style="gap:6px"><span class="typechip">{{ type_labels.get(type_, type_) }}</span>
       {% if watched %}<span class="pill v-scanner">{{ icon('eye') }} Watched</span>{% endif %}
-      {% if running %}<a class="pill v-scanner" href="/products">{{ 'You run this' if running.level == 'exact' else 'You may run this' }}: {{ running.products|join(', ')|truncate(80, True) }}</a>{% endif %}
+      {% if running %}<a class="pill {{ 'v-malicious' if running.affected else 'v-scanner' }}" href="/products">{{ 'You run this' if running.level == 'exact' else 'You may run this' }}: {{ running.products|join(', ')|truncate(80, True) }}{{ ', affected' if running.affected else ', not affected' if running.affected is false }}</a>{% endif %}
       {% if allow %}<span class="pill v-allowlisted">Top-{{ num(allow[0]) }} site · {{ allow[1]|capitalize }}</span>{% endif %}
       {% if user_allow %}<span class="pill v-allowlisted">On your allowlist</span>{% endif %}
       {% if 'tor' in tags %}<span class="pill v-context">Tor exit node</span>{% endif %}

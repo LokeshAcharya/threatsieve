@@ -54,7 +54,11 @@ EPSS = [
     ("CVE-2021-44168", 0.00906, 0.61786),  # exploited, and still a low forecast
 ]
 
-MY_PRODUCTS = [("Fortinet", "FortiOS"), ("Palo Alto Networks", "PAN-OS"), ("Progress", "MOVEit Transfer")]
+MY_PRODUCTS = [
+    ("Fortinet", "FortiOS", "7.2.11"),
+    ("Palo Alto Networks", "PAN-OS", "11.1.1"),
+    ("Progress", "MOVEit Transfer", ""),
+]
 NEW_CVE = "CVE-2024-3400"  # as if CISA had listed it a few hours ago
 
 # MITRE ATT&CK technique names and tactics, as published.
@@ -130,8 +134,13 @@ def _reference(con, now: int) -> None:
         [(cve, now, json.dumps({**record, "_state": "ok"})) for cve, record in CVE_RECORDS.items()],
     )
     con.executemany(
-        "INSERT OR IGNORE INTO cve_product(cve, vendor, product) VALUES(?,?,?)",
-        [(cve, p["vendor"], p["product"]) for cve, record in CVE_RECORDS.items() for p in record["products"][:20]],
+        "INSERT OR IGNORE INTO cve_product(cve, source, vendor, product, versions, ts) VALUES(?,?,?,?,?,?)",
+        [
+            (cve, source, p["vendor"], p["product"], json.dumps(p["versions"]), now)
+            for cve, record in CVE_RECORDS.items()
+            for p in record["products"][:20]
+            for source in ("enisa", "nvd")
+        ],
     )
     con.executemany("INSERT OR REPLACE INTO attack_technique(id, name, tactics) VALUES(?,?,?)", ATTACK)
     # Reserved names stand in for the top-sites list, so the allowlist cap shows up in the demo.
@@ -389,8 +398,8 @@ def _extras(s: _Seeder) -> None:
             ("northwind.example.com", "domain", "Our main domain", s.ago(30)),
         ],
     )
-    for vendor, product in MY_PRODUCTS:
-        products.add(s.con, vendor, product)
+    for mine in MY_PRODUCTS:
+        products.add(s.con, *mine)
     s.con.execute("UPDATE my_product SET added=?", (s.ago(30),))
     s.con.execute("UPDATE cve_news SET ts=? WHERE cve=?", (s.ago(0.2), NEW_CVE))
 

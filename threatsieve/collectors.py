@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import USER_AGENT, config, db, epss, euvd, products, retry, store, warninglists
+from . import USER_AGENT, config, db, epss, euvd, nvd, products, retry, store, warninglists
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
 log = logging.getLogger("threatsieve.collectors")
@@ -50,6 +50,7 @@ def _secret_safe(text: str, key: str) -> str:
 
 
 HOUR = 3600
+DAY = 24 * HOUR
 # Providers that ask for a minimum time between downloads, whatever the reason for the download.
 # Spamhaus: "Automated downloads must be at least one hour apart", or the address may be firewalled.
 MIN_GAP = {"Spamhaus": HOUR}
@@ -622,34 +623,76 @@ def _circl_run(con) -> tuple[int, str | None, bytes, str]:
 
 
 EUVD_EVERY = 30 * 86400  # names rarely change, so the whole set is read again once a month
+ON_A_LIST = "SELECT cve FROM kev UNION SELECT cve FROM epss WHERE chance >= ?"
+
+
+def _keep_names(con, source: str, found: dict[str, euvd.Names]) -> None:
+    con.executemany("DELETE FROM cve_product WHERE cve=? AND source=?", [(cve, source) for cve in found])
+    con.executemany(
+        "INSERT OR REPLACE INTO cve_product(cve, source, vendor, product, versions, ts) VALUES(?,?,?,?,?,?)",
+        [
+            (cve, source, vendor, product, json.dumps(versions, ensure_ascii=False), db.now())
+            for cve, names in found.items()
+            for (vendor, product), versions in (names or {("", ""): []}).items()
+        ],
+    )
 
 
 def _euvd_run(con) -> tuple[int, str | None, bytes, str]:
-    """Product names of every exploited or high-EPSS CVE: all at once, then only for CVEs that are new on the lists."""
+    """Products of every exploited or high-EPSS CVE: all at once, then only for CVEs that are new on the lists."""
+    if (wait := int(db.get_meta(con, "euvd:wait") or 0)) > db.now():
+        raise euvd.Refused(f"ENISA refused requests. Asking again in {-(-(wait - db.now()) // HOUR)} h.")
     missing = [
         r[0]
-        for r in con.execute(
-            "SELECT cve FROM kev UNION SELECT cve FROM epss WHERE chance >= ? EXCEPT SELECT cve FROM cve_product",
-            (epss.HIGH,),
-        )
+        for r in con.execute(f"{ON_A_LIST} EXCEPT SELECT cve FROM cve_product WHERE source='enisa'", (epss.HIGH,))  # noqa: S608 - a constant
     ]
     everything = db.now() - int(db.get_meta(con, "euvd:all") or 0) >= EUVD_EVERY or len(missing) > 100
     found = {}
     if everything or missing:  # usually nothing is missing, and ENISA is not asked at all
-        with httpx.Client(timeout=90, headers={"User-Agent": USER_AGENT}) as client:
-            found = euvd.everything(client) if everything else euvd.some(client, missing)
+        try:
+            with httpx.Client(timeout=90, headers={"User-Agent": USER_AGENT}) as client:
+                found = euvd.everything(client) if everything else euvd.some(client, missing)
+        except euvd.Refused:
+            with con:
+                db.set_meta(con, "euvd:wait", db.now() + DAY)
+            raise
     if everything:
         _accept(con, "euvd", len(found))
     with con:
         if everything:
-            con.execute("DELETE FROM cve_product")
+            con.execute("DELETE FROM cve_product WHERE source='enisa'")
             db.set_meta(con, "euvd:all", db.now())
-        con.executemany(
-            "INSERT OR IGNORE INTO cve_product(cve, vendor, product) VALUES(?,?,?)",
-            [(cve, *row) for cve, rows in found.items() for row in rows or {("", "")}],
-        )
-    total = con.execute("SELECT count(DISTINCT cve) FROM cve_product").fetchone()[0]
+        _keep_names(con, "enisa", found)
+    total = con.execute("SELECT count(DISTINCT cve) FROM cve_product WHERE source='enisa'").fetchone()[0]
     return total, f"{len(found):,} CVEs read" if found else "up to date", str(sorted(found)).encode(), ""
+
+
+def _nvd_run(con) -> tuple[int, str | None, bytes, str]:
+    """The same from NVD, a few hundred CVEs at a time, the newest first. Then only new ones, and now and then again:
+    after a week where NVD had nothing yet, otherwise after three months."""
+    todo = [
+        r[0]
+        for r in con.execute(
+            f"""SELECT cve FROM ({ON_A_LIST}) EXCEPT SELECT cve FROM cve_product
+                WHERE source='nvd' AND ts > CASE WHEN product='' THEN ? ELSE ? END""",  # noqa: S608 - a constant
+            (epss.HIGH, db.now() - 7 * DAY, db.now() - 90 * DAY),
+        )
+    ]
+    todo.sort(key=lambda cve: [int(n) for n in cve.split("-")[1:]], reverse=True)
+    done = 0
+    if todo:
+        with httpx.Client(timeout=60, headers={"User-Agent": USER_AGENT}) as client:
+            try:
+                for found in nvd.groups(client, todo):
+                    with con:  # NVD fails often: keep each answer at once
+                        _keep_names(con, "nvd", found)
+                    done += len(found)
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                if not done:
+                    raise
+    total = con.execute("SELECT count(DISTINCT cve) FROM cve_product WHERE source='nvd'").fetchone()[0]
+    left = len(todo) - done
+    return total, f"{left:,} CVEs left to read" if left else "up to date", str(todo[:done]).encode(), ""
 
 
 def _reports_run(con):
@@ -698,6 +741,7 @@ CUSTOM = {
     "otx-pulses": _otx_run,
     "circl-osint": _circl_run,
     "euvd": _euvd_run,
+    "nvd": _nvd_run,
     "blog-reports": _reports_run,
     "misp-warninglists": _warninglists_run,
 }
