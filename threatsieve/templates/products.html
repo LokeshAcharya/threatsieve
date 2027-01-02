@@ -49,7 +49,7 @@
 {% else %}
 <div class="panel empty"><b>Nothing on your list yet</b>Add the systems you would have to patch: firewall, VPN, mail server, browser, operating system.</div>
 {% endfor %}
-<p class="small muted">A version counts as not affected only if the published versions say so clearly and NVD has been asked too. Linux distributions often fix a program without changing its version: trust their own notices there.
+<p class="small muted">A version counts as not affected only if it has the fix for its own release line, and NVD has been asked too. If nobody mentions that line, the answer is "not clear", because vendors stop checking old versions. Linux distributions often fix a program without changing its version: trust their own notices there.
   {% if unnamed.waiting %}{{ num(unnamed.waiting) }} of the {{ num(unnamed.all) }} CVEs that are likely to be exploited still have no product name; they are being looked up at NVD, which takes a few hours after the first start.
   {% elif unnamed.nameless %}{{ num(unnamed.nameless) }} of the {{ num(unnamed.all) }} CVEs that are likely to be exploited name no product in any source, so they can't show up here.{% endif %}</p>
 <p class="small muted">Products and versions: CISA KEV, the <a href="https://euvd.enisa.europa.eu/" target="_blank" rel="noopener">EU Vulnerability Database</a> by ENISA, and the <a href="https://nvd.nist.gov/" target="_blank" rel="noopener">National Vulnerability Database</a>. {{ nvd_notice }} Scores: <a href="https://www.first.org/epss/" target="_blank" rel="noopener">FIRST.org</a>.</p>

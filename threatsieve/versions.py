@@ -4,11 +4,11 @@ The texts come from ENISA ("10.2.0 <10.2.9-h1", "8.5.0 to 8.5.66", "patch: 6.6.3
 nvd.py). Vendors count differently, so this only says what it can be sure of:
 
 - yes: the version is in a stated range, or named
-- no:  it is outside all of them and not older than the first fix, and every text could be read
+- no:  it is outside all of them and has the fix (see _has_the_fix), and every text could be read
 - None: anything else, for example a version older than all stated ones, or a text that could not be read
 
-"No" is the risky answer, so it also needs a version written like the stated ones: "11" or "22H2" says nothing about
-Windows build 10.0.22621, and "2020.005" nothing about "23.003".
+"No" is the risky answer, so silence is not enough for it. If the texts speak of PAN-OS 10.2 and 11.1 only, 11.0 may be
+safe, or so old that the vendor no longer looks at it. And "11" or "22H2" says nothing about Windows build 10.0.22621.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ _AFTER = {
     "update",
 }
 _NO_MEANING = {"final", "ga", "lts", "release", "version"}
+# Cisco's trains are release lines of their own: the M of IOS 15.2(4)M1, the I of NX-OS 7.0(3)I7(5). parse() writes them
+# as "<m>". The SU of 11.5(1)SU3 is only an update.
+_TRAIN = re.compile(r"(?<=\))(?!(?:es|sr|su)\d)([a-z]+)")
 
 _NUMBER = r"[vx]?(?:\d[\w.*+()-]*)(?:[ -](?:update|u|patch|p|sp|mr|hotfix|hf|cu|rc|beta|alpha|h) ?\d\w*)?"
 _NONE = r"(?:unspecified|n/a|unknown|none|-)"
@@ -69,25 +72,37 @@ class Read(NamedTuple):
 
 @lru_cache(maxsize=100_000)
 def parse(text: str) -> Version | None:
-    words = re.findall(r"\d+|[^\W\d_]+|\*", re.sub(r"^\s*[vx](?=\d)", "", text.casefold()))
+    t = _TRAIN.sub(r"<\1>", re.sub(r"^\s*[vx](?=\d)", "", text.casefold()))
+    words = re.findall(r"\d+|<[a-z]+>|[^\W\d_]+|\*", t)
     if not any(w.isdigit() for w in words) or re.search(r"[:/,;]", text) or _GIT.search(text.casefold()):
         return None
     return tuple(int(w) if w.isdigit() else w for w in words if w not in _NO_MEANING)
 
 
-def _rank(x: int | str | None, alone: bool) -> tuple[int, int | str] | None:
+def _letter(x: int | str | None, last: bool) -> bool:
+    """OpenSSL 1.0.2a, 1.0.2b ... 1.0.2z, 1.0.2za. The h of 10.2.9-h1 is a word: a number follows."""
+    return last and isinstance(x, str) and re.fullmatch(r"[a-z]|z[a-z]", x) is not None
+
+
+def _after(x: int | str | None, last: bool) -> bool:
+    return (x in _AFTER and not _letter(x, last)) or (isinstance(x, str) and x[0] == "<")
+
+
+def _train(v: Version) -> str | None:
+    return next((x for x in v if isinstance(x, str) and x[0] == "<"), None)
+
+
+def _rank(x: int | str | None, last: bool) -> tuple[int, int | str] | None:
     """Order of the parts that can follow the same beginning. None = not known what it means."""
     if x is None or x == 0:
         return 0, 0
     if isinstance(x, int):
         return 2, x
+    if _letter(x, last):
+        return 1, x
     if x in _BEFORE:
         return -1, _BEFORE.index(x)
-    if x == "*":
-        return 9, 0
-    if re.fullmatch(r"[a-z]|z[a-z]", x) and alone:  # OpenSSL 1.0.2a, 1.0.2b ... 1.0.2z, 1.0.2za
-        return 1, x
-    return None
+    return (9, 0) if x == "*" else None
 
 
 def _numbers(v: Version) -> int:
@@ -96,18 +111,22 @@ def _numbers(v: Version) -> int:
 
 
 def compare(a: Version, b: Version) -> int | None:
-    """-1, 0 or 1. None when the two can't be compared, like "22.7R2" and "22.7.2"."""
+    """-1, 0 or 1. None when the two can't be compared, like "22.7R2" and "22.7.2", or "15.2(4)M1" and "15.2(4)S1"."""
     if isinstance(a[0], int) and isinstance(b[0], int) and a[0] > 1000 > b[0] > 0:
         return None  # a year and a number; the other way round, vendors change from numbers to years
+    trains = _train(a), _train(b)
     for i, (x, y) in enumerate(zip_longest(a, b)):
         if x == y or (x in (None, 0) and y in (None, 0)):
             continue
         if isinstance(x, int) and isinstance(y, int):
+            if i > 1 and trains[0] != trains[1]:
+                return None  # 12.4(24)T1 and 12.4(25): two lines that grew side by side
             return -1 if x < y else 1
-        if "*" not in (x, y) and (x in _AFTER or y in _AFTER):
-            other, sign = (y, 1) if x in _AFTER else (x, -1)
+        last = len(a) == i + 1, len(b) == i + 1
+        if "*" not in (x, y) and (_after(x, last[0]) or _after(y, last[1])):
+            other, sign = (y, 1) if _after(x, last[0]) else (x, -1)
             return sign if other in (None, 0) or other in _BEFORE else None
-        p, q = _rank(x, len(a) == i + 1), _rank(y, len(b) == i + 1)
+        p, q = _rank(x, last[0]), _rank(y, last[1])
         if p is None or q is None or {p[0], q[0]} == {1, 2}:
             return None
         return (p > q) - (p < q)
@@ -180,16 +199,54 @@ def _in_group(v: Version, group: list[Range]) -> bool | None:
     """Ranges with the same start are branches, "before 15.7.9" and "before 16.6.1": the nearest end decides."""
     near = max(_same(v, r.end) for r in group)
     answers = {_inside(v, r) for r in group if _same(v, r.end) == near}
-    if answers != {False}:
-        return True if True in answers else None
-    if all(_inside(v, r) is False for r in group):
-        return False
-    # Past the fixes of 5.10 and 5.15 but before that of 6.1: is 5.16 fixed? Only if it is in a branch that has a fix.
-    return False if any(near >= _numbers(r.end) - 1 for r in group if _same(v, r.end) == near) else None
+    return True if True in answers else None if None in answers else False
 
 
-def affected(version: str, texts: list[tuple[str, str]]) -> bool | None:
-    """texts are (product, affected versions) of everything that matches the user's product in one CVE."""
+def _build(v: Version) -> bool:
+    """Microsoft's builds, 10.0.22621.2428 or 16.0.10417.20037: the third number is a line of its own."""
+    return _numbers(v) == 4 and v[2] > 999
+
+
+def _branch(r: Range) -> int:
+    """How many numbers name the branch that the end of this range belongs to: 2 for 7.4.3, in the branch 7.4."""
+    n, start = _numbers(r.end), _same(r.start, r.end) if r.start else 0
+    if start > 1 and not _build(r.end):
+        return start  # "16.1.0 <16.1.3.3" is about 16.1
+    # Junos 21.4R3 and OpenSSL 1.0.1h: the numbers are the branch, the rest counts its releases.
+    return n if len(r.end) > n and (n < 3 or _letter(r.end[n], len(r.end) == n + 1)) else n - 1
+
+
+def _has_the_fix(v: Version, ranges: list[Range], named: list[Version], others: list[Version]) -> bool:
+    """For a version outside all ranges: is it past a fix that it must contain? That is the fix of its own branch, or
+    the newest of all fixes if that went into the main line. others = the ends and names that another source states."""
+    mine = [*(r.end for r in ranges), *named]
+    for r in ranges:
+        near, n = _same(v, r.end), _numbers(r.end)
+        own = near >= _branch(r)
+        # Of a branch, only what is as close to the version counts: 10.2.16-h7 has its fix, whatever is said of 10.2.18.
+        said, theirs = ([s for s in x if not own or _same(v, s) >= near] for x in (mine, others))
+        if any(compare(v, s) not in (0, 1) for s in (*said, *theirs)):
+            continue
+        if any(compare(s, r.end) not in (-1, 0) for s in said) or (r.end in named and not r.last):
+            continue  # a later version is affected too, so this was not the last fix
+        if own:
+            # Each release of a branch may have a patch of its own: 10.2.7-h24 alone says nothing about 10.2.8. Then the
+            # other source must know this branch.
+            if near >= n or len(r.end) < n + 2 or theirs:
+                return True
+            continue
+        main = not r.last and len(r.end) == n and (not r.start or _same(r.start, r.end) < _branch(r))
+        only = all(_same(s, r.end) >= _branch(r) for s in (*mine, *others))  # "before 9.4.2"
+        first = not any(r.end[2:])  # "before 6.10": later branches grew out of it
+        alike = _numbers(v) >= min(2, n) and not (_build(r.end) and near > 1)
+        if main and alike and (only or first):
+            return True
+    return False
+
+
+def affected(version: str, texts: list[tuple[str, str]], others: list[tuple[str, str]] = ()) -> bool | None:
+    """texts are (product, affected versions) of everything that matches the user's product in one CVE. others is the
+    same from another source, which can only prevent a "no"."""
     v = parse(version)
     if not v or not texts:
         return None
@@ -215,8 +272,13 @@ def affected(version: str, texts: list[tuple[str, str]]) -> bool | None:
         answers.append(True if compare(v, n) == 0 else None if v[: len(n)] == n else False)
     if True in answers:
         return True
-    past_a_fix = any(compare(v, r.end) in (0, 1) and _numbers(v) >= min(2, _numbers(r.end)) for r in ranges)
-    return False if clear and answers and None not in answers and past_a_fix else None
+    if not clear or not ranges or None in answers:
+        return None
+    theirs: list[Version] = []
+    for product, text in others:
+        if got := read(text, product):
+            theirs += [*(r.end for r in got.ranges), *got.named]
+    return False if _has_the_fix(v, ranges, named, theirs) else None
 
 
 def show(text: str) -> str:

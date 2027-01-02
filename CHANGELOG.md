@@ -9,8 +9,9 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor v
 - "What I run": list the vendors and products you use. The overview tells you when a CVE for one of them enters CISA's
   list of exploited vulnerabilities, or when its estimated chance of exploitation reaches 50%. The list stays on your
   computer.
-- Add the version you run, and each CVE says "affected", "not affected" or "not clear". Only a clear "not affected" ends
-  an alert. Linux distributions often fix a program without changing its version, so trust their own notices there.
+- Add the version you run, and each CVE says "affected", "not affected" or "not clear". Only "not affected" ends an
+  alert, and it needs the fix for your own release line: if nobody mentions that line, the answer is "not clear". Linux
+  distributions often fix a program without changing its version, so trust their own notices there.
 - If a CVE names a product that is only similar to yours, the page asks once whether you mean it, and remembers that.
 - Two new feeds bring the products and affected versions of these CVEs, without a key: the EU Vulnerability Database
   (ENISA) and NIST's National Vulnerability Database (NVD). CISA often says only "Multiple Products", and ENISA named no

@@ -140,13 +140,14 @@ def match(vendor: str, product: str, names: list[Name], answers: dict[str, bool]
 
 def affected(version: str, names: list[Name]) -> bool | None:
     """Is this version affected? Of several versions, any. Each source is asked by itself, because one of them can
-    miss a branch: a yes counts, a no only if the other source does not say yes."""
+    miss a branch: a yes counts, a no only if the other source does not speak against it."""
+    enisa, nvd = (
+        [(n.product, t) for n in names if n.source == source for t in json.loads(n.versions)]
+        for source in ("enisa", "nvd")
+    )
     answers = []
     for v in filter(None, map(str.strip, version.split(","))):
-        said = [
-            versions.affected(v, [(n.product, t) for n in names if n.source == source for t in json.loads(n.versions)])
-            for source in ("enisa", "nvd")
-        ]
+        said = versions.affected(v, enisa, nvd), versions.affected(v, nvd, enisa)
         answers.append(True if True in said else False if False in said else None)
     return True if True in answers else False if answers and None not in answers else None
 

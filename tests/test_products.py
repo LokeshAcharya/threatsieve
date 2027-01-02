@@ -172,7 +172,10 @@ class NameTests(unittest.TestCase):
             ("2.0", says(enisa="1.0 <1.5", nvd="1.0 <3.0"), True),
             ("2.0", says(enisa="1.0 <3.0", nvd="1.0 <1.5"), True),
             ("2.0", says(enisa="1.0 <1.5", nvd="1.0 <2.0"), False),
-            ("2.0", says(enisa="1.0 <1.5", nvd="unspecified"), False),
+            ("1.6", says(enisa="1.0 <1.5", nvd="unspecified"), False),
+            ("1.6", says(enisa="1.0 <1.5", nvd="1.8"), None),  # a later version is affected too
+            ("1.6", says(enisa="1.8", nvd="1.0 <1.5"), None),
+            ("2.0", says(enisa="1.0 <1.5", nvd="unspecified"), None),
             ("2.0", says(enisa="unspecified", nvd="unspecified"), None),
             ("2.0", says(kev="1.0 <1.5"), None),
             ("2.0, 1.2", says(enisa="1.0 <1.5"), True),
