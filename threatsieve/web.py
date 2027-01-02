@@ -11,6 +11,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
@@ -35,6 +36,7 @@ from . import (
     health,
     ioc,
     misp,
+    products,
     reports,
     scoring,
     store,
@@ -100,6 +102,7 @@ tpl.env.globals["qperiod"] = enrich.quota_period
 def page(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx.setdefault("nav", name.split(".")[0])
     ctx["watch_hits"] = _watch_hit_count()
+    ctx["new_cves"] = _new_cves()
     ctx["demo"] = config.DEMO
     with db.session() as con:
         ctx["open_case_count"] = con.execute("SELECT count(*) FROM case_file WHERE status='open'").fetchone()[0]
@@ -211,6 +214,8 @@ def dashboard(request: Request):
     enabled = sum(1 for f in feeds if f["enabled"]) - waiting
     problems = [f for f in feeds if f["status"] in ("error", "stale", "unchanged")]
     pending = aggregator.pending_events()
+    with db.session() as con:
+        running = products.running(con, [k["cve"] for k in d["kev"]])
     return page(
         request,
         "dashboard.html",
@@ -221,6 +226,7 @@ def dashboard(request: Request):
         problems=problems,
         waiting=waiting,
         watch=_watch_matches(limit=5),
+        running=running,
         pending=pending,
         verdict_order=VERDICT_ORDER,
     )
@@ -379,6 +385,7 @@ def indicator(request: Request, type_: str, value: str):
         )
         related = []  # superseded by graph.neighbours (same data for list and graph views)
         kev = dict(con.execute("SELECT * FROM kev WHERE cve=?", (value,)).fetchone() or {}) if type_ == "cve" else None
+        running = products.running(con, [value]).get(value) if type_ == "cve" else None
         forecast = epss.of(con, value) if type_ == "cve" else None
         epss_info = epss.info(con) if type_ == "cve" else {}
         kev_loaded = con.execute("SELECT 1 FROM kev LIMIT 1").fetchone() is not None
@@ -443,6 +450,7 @@ def indicator(request: Request, type_: str, value: str):
         related=related,
         kev=kev,
         kev_loaded=kev_loaded,
+        running=running,
         forecast=forecast,
         epss_info=epss_info,
         epss_low=epss.LOW,
@@ -1163,6 +1171,93 @@ def watch_remove(value: str = Form(...)):
         con.execute("DELETE FROM watch WHERE value=?", (value,))
     _watch_cache["t"] = 0
     return RedirectResponse("/watchlist?msg=" + quote(f"Removed {value}"), status_code=303)
+
+
+# ---------- what I run ----------
+_news_cache: dict = {"t": 0.0, "cves": []}
+
+
+def _new_cves() -> list[dict]:
+    """New CVEs for the products the user runs: on the overview and as a number in the menu."""
+    if time.monotonic() - _news_cache["t"] > 30:
+        try:
+            with db.session() as con:
+                _news_cache.update(t=time.monotonic(), cves=products.news(con))
+        except Exception:  # like the watchlist: never break a page because of this
+            log.warning("matching the product list failed", exc_info=True)
+    return _news_cache["cves"]
+
+
+SHOWN = 5  # CVEs per product before "Show all"
+SHOWN_ALL = 500
+
+
+@app.get("/products", response_class=HTMLResponse)
+def products_page(request: Request, msg: str = "", show: int = 0):
+    with db.session() as con:
+        mine = products.matches(con)
+        for m in mine:
+            new = sum(c["new"] for c in m["cves"])
+            m["counts"] = {
+                "new": new,
+                "kev": sum(c["why"] == "kev" for c in m["cves"]),
+                "epss": sum(c["why"] == "epss" for c in m["cves"]),
+                "possible": sum(c["level"] != "exact" for c in m["cves"]),
+            }
+            m["rows"] = m["cves"][: SHOWN_ALL if m["id"] == show else max(SHOWN, min(new, SHOWN_ALL))]
+            m["suggest"] = [] if m["cves"] else products.closest(products.products_of(con, m["vendor"]), m["product"])
+        unnamed, likely = products.unnamed(con)
+        vendors = products.vendors(con)
+    return page(
+        request,
+        "products.html",
+        mine=mine,
+        msg=msg,
+        show=show,
+        unnamed=unnamed,
+        likely=likely,
+        vendors=vendors,
+        high=epss.HIGH,
+    )
+
+
+@app.get("/partials/products", response_class=HTMLResponse)
+def product_names(request: Request, vendor: str = ""):
+    """Product names in use for this vendor: the suggestions of the second field."""
+    with db.session() as con:
+        return tpl.TemplateResponse(request, "_names.html", {"names": products.products_of(con, vendor)})
+
+
+@app.post("/products/add")
+def product_add(vendor: str = Form(""), product: str = Form("")):
+    try:
+        with db.session() as con:
+            pid, new = products.add(con, vendor, product)
+    except ValueError as exc:
+        return RedirectResponse("/products?msg=" + quote(str(exc)), status_code=303)
+    _news_cache["t"] = 0
+    name = f"{vendor.strip()} {product.strip()}".strip()
+    return RedirectResponse(
+        "/products?msg=" + quote(f"Added {name}." if new else f"{name} is already on your list.") + f"#p{pid}",
+        status_code=303,
+    )
+
+
+@app.post("/products/remove")
+def product_remove(product_id: int = Form(...)):
+    with db.session() as con:
+        products.remove(con, product_id)
+    _news_cache["t"] = 0
+    return RedirectResponse("/products?msg=" + quote("Removed."), status_code=303)
+
+
+@app.post("/products/checked")
+def product_checked(cve: Annotated[list[str], Form()]):
+    """Only the CVEs that were on the page: one that arrived since then stays new."""
+    with db.session() as con:
+        products.checked(con, cve[:SHOWN_ALL])
+    _news_cache["t"] = 0
+    return RedirectResponse("/products", status_code=303)
 
 
 # ---------- settings ----------

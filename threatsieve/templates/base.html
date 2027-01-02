@@ -22,6 +22,7 @@
       <a href="/indicators" class="{{ 'on' if nav in ('indicators', 'search') }}">{{ icon('list') }}Indicators</a>
       <a href="/cases" class="{{ 'on' if nav == 'cases' }}">{{ icon('case') }}Cases{% if open_case_count %}<span class="count">{{ open_case_count }}</span>{% endif %}</a>
       <a href="/watchlist" class="{{ 'on' if nav == 'watchlist' }}">{{ icon('eye') }}Watchlist{% if watch_hits %}<span class="badge" title="Watched items found in feeds">{{ watch_hits }}</span>{% endif %}</a>
+      <a href="/products" class="{{ 'on' if nav == 'products' }}">{{ icon('box') }}What I run{% if new_cves %}<span class="badge" title="New CVEs for what you run">{{ new_cves|length }}</span>{% endif %}</a>
       <div class="grp">Intelligence</div>
       <a href="/reports" class="{{ 'on' if nav == 'reports' }}">{{ icon('report') }}Threat reports</a>
       <a href="/kev" class="{{ 'on' if nav == 'kev' }}">{{ icon('kev') }}Exploited CVEs</a>
@@ -64,6 +65,7 @@
     <dt><kbd>g</kbd> <kbd>i</kbd></dt><dd>Indicators</dd>
     <dt><kbd>g</kbd> <kbd>c</kbd></dt><dd>Cases</dd>
     <dt><kbd>g</kbd> <kbd>w</kbd></dt><dd>Watchlist</dd>
+    <dt><kbd>g</kbd> <kbd>p</kbd></dt><dd>What I run</dd>
     <dt><kbd>g</kbd> <kbd>r</kbd></dt><dd>Threat reports</dd>
     <dt><kbd>g</kbd> <kbd>f</kbd></dt><dd>Feeds</dd>
     <dt><kbd>g</kbd> <kbd>s</kbd></dt><dd>Settings</dd>

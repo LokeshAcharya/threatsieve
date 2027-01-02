@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon %}
+{% block title %}What I run{% endblock %}
+{% block content %}
+<div class="head"><div><h1>What I run</h1>
+  <p>Your vendors and products. A CVE that affects one of them shows here and on the overview when attackers start to use it (CISA KEV), or when its chance of exploitation in the next 30 days reaches {{ epss_chance(high) }} (EPSS).</p>
+  <p class="small">This list stays on this computer. The names are compared here, and no service is asked about them.</p></div></div>
+{% if msg %}<div class="notice good toast">{{ msg }}</div>{% endif %}
+<form class="panel" method="post" action="/products/add" style="margin-bottom:16px">
+  <h2 style="margin-bottom:8px">Add a product</h2>
+  <div class="row"><input type="text" name="vendor" list="vendors" placeholder="Vendor, e.g. Microsoft" required autocomplete="off" aria-label="Vendor" style="flex:1;min-width:200px"
+      hx-get="/partials/products" hx-trigger="change" hx-target="#names" hx-swap="innerHTML">
+    <input type="text" name="product" list="names" placeholder="Product, e.g. Exchange Server" autocomplete="off" aria-label="Product" style="flex:2;min-width:220px">
+    <button class="btn primary">Add</button></div>
+  <datalist id="vendors">{% for v in vendors %}<option value="{{ v }}"></option>{% endfor %}</datalist>
+  <datalist id="names"></datalist>
+  <p class="small muted">The suggestions are the names CISA and ENISA use. Leave the product empty to follow everything by a vendor.</p>
+</form>
+{% for m in mine %}
+<section class="panel flush" id="p{{ m.id }}" style="margin-bottom:12px">
+  <div class="panel-head"><h2>{{ m.vendor }} {{ m.product or '(all products)' }}</h2>
+    <div class="row">{% if m.counts.new %}<span class="pill dot v-malicious">{{ m.counts.new }} new</span>
+      <form class="inline" method="post" action="/products/checked">{% for c in m.rows if c.new %}<input type="hidden" name="cve" value="{{ c.cve }}">{% endfor %}<button class="btn sm">Mark as checked</button></form>{% endif %}
+      <form class="inline" method="post" action="/products/remove" data-confirm="Remove {{ m.vendor }} {{ m.product }} from your list?"><input type="hidden" name="product_id" value="{{ m.id }}"><button class="btn sm">Remove</button></form></div></div>
+  {% if m.cves %}
+  <p class="small muted" style="padding:0 16px">{{ num(m.counts.kev) }} exploited{% if m.counts.epss %}, {{ num(m.counts.epss) }} likely to be exploited{% endif %}{% if m.counts.possible %} · {{ num(m.counts.possible) }} of these only {{ 'have' if m.counts.possible > 1 else 'has' }} a similar name{% endif %}</p>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th style="width:22%">CVE</th><th style="width:40%">Listed as</th><th style="width:28%">Status</th><th class="right">EPSS</th></tr></thead>
+    <tbody>{% for c in m.rows %}<tr>
+      <td class="nowrap"><a class="mono" href="{{ ind_url('cve', c.cve) }}">{{ c.cve }}</a>{% if c.new %} <span class="pill v-malicious">new</span>{% endif %}</td>
+      <td>{{ c.listed|truncate(90, True) }}{% if c.level != 'exact' %} <span class="tag" title="The name is similar to yours, not the same. Check the affected products on the CVE page.">similar name</span>{% endif %}</td>
+      <td class="nowrap small">{% if c.why == 'kev' %}Exploited, listed {{ c.date_added }}{% if c.ransomware == 'Known' %} <span class="pill v-malicious">Ransomware</span>{% endif %}{% else %}Likely to be exploited{% endif %}</td>
+      <td class="right nowrap">{{ epss_chance(c.chance) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if m.cves|length > m.rows|length %}<p class="small muted" style="margin:0;padding:8px 16px 12px">{% if show == m.id %}Showing the first {{ m.rows|length }} of {{ num(m.cves|length) }}.{% else %}<a href="/products?show={{ m.id }}#p{{ m.id }}">Show all {{ num(m.cves|length) }}</a>{% endif %}</p>{% endif %}
+  {% else %}
+  <p class="small muted" style="margin:0;padding:0 16px 12px">{% if not vendors %}The lists have not been downloaded yet.
+    {% elif m.suggest %}No exploited or likely CVE matches this name. Names in use for this vendor: {{ m.suggest|join(', ')|truncate(300) }}.
+    {% else %}No exploited or likely CVE names this vendor. If you expected one, check the spelling against the suggestions.{% endif %}</p>
+  {% endif %}
+</section>
+{% else %}
+<div class="panel empty"><b>Nothing on your list yet</b>Add the systems you would have to patch: firewall, VPN, mail server, browser, operating system.</div>
+{% endfor %}
+<p class="small muted">Affected versions are not compared: the CVE page lists them.{% if unnamed %} {{ num(unnamed) }} of the {{ num(likely) }} CVEs that are likely to be exploited name no product in the public data, most of them old ones, so they can't show up here.{% endif %}
+  Product names: CISA KEV and the <a href="https://euvd.enisa.europa.eu/" target="_blank" rel="noopener">EU Vulnerability Database</a> by ENISA. Scores: <a href="https://www.first.org/epss/" target="_blank" rel="noopener">FIRST.org</a>.</p>
+{% endblock %}

@@ -1,6 +1,6 @@
 // Page behaviour for every page. Loaded with "defer", so the page is parsed when it runs.
 {
-  const go = {o: '/', i: '/indicators', c: '/cases', w: '/watchlist', r: '/reports', f: '/feeds', s: '/settings', k: '/kev', b: '/exports'};
+  const go = {o: '/', i: '/indicators', c: '/cases', w: '/watchlist', p: '/products', r: '/reports', f: '/feeds', s: '/settings', k: '/kev', b: '/exports'};
   let gAt = 0;
   document.addEventListener('keydown', e => {
     const t = e.target.tagName;

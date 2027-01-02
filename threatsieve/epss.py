@@ -18,6 +18,7 @@ HEADER = b"cve,epss,percentile"
 _FIRST_LINE = re.compile(rb"#model_version:(v[\w.]+),score_date:(\d{4}-\d\d-\d\d)T")
 _CVE = re.compile(r"CVE-\d{4}-\d{4,}")
 LOW = 0.1  # below this, a page that also shows KEV says that KEV comes first
+HIGH = 0.5  # more likely than not: from here on, a CVE in something the user runs is worth an alert
 
 
 def unpack(body: bytes) -> tuple[bytes, str, str]:

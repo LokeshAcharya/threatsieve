@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import USER_AGENT, config, db, epss, retry, store, warninglists
+from . import USER_AGENT, config, db, epss, euvd, products, retry, store, warninglists
 from .feeds import ALLOWLIST_TOP, FEEDS_BY_ID, IPSUM_MIN_COUNT
 
 log = logging.getLogger("threatsieve.collectors")
@@ -66,6 +66,7 @@ def too_soon(con, feed_id: str) -> int:
 FLOOR = {
     "cisa-kev": 500,
     "epss": 200_000,
+    "euvd": 2000,
     "tranco": ALLOWLIST_TOP // 2,
     "umbrella": ALLOWLIST_TOP // 2,
     "iptoasn": 100_000,
@@ -282,6 +283,7 @@ def _kev(con, body: bytes) -> tuple[int, str | None]:
                 for v in vulns
             ],
         )
+        products.remember(con, "kev")
     return len(vulns), d.get("catalogVersion")
 
 
@@ -289,10 +291,12 @@ def _epss(con, body: bytes) -> tuple[int, str | None]:
     text, model, date = epss.unpack(body)
     count = sum(1 for _ in epss.rows(text))
     _accept(con, "epss", count)
+    same_model = epss.info(con).get("model") in (None, model)
     with con:
         con.execute("DELETE FROM epss")
         con.executemany("INSERT OR REPLACE INTO epss(cve, chance, percentile) VALUES(?,?,?)", epss.rows(text))
         db.set_meta(con, "epss", json.dumps({"model": model, "date": date}))
+        products.remember(con, "epss", news=same_model)  # a new model moves many scores at once; that is no news
     return count, date
 
 
@@ -617,6 +621,37 @@ def _circl_run(con) -> tuple[int, str | None, bytes, str]:
     )
 
 
+EUVD_EVERY = 30 * 86400  # names rarely change, so the whole set is read again once a month
+
+
+def _euvd_run(con) -> tuple[int, str | None, bytes, str]:
+    """Product names of every exploited or high-EPSS CVE: all at once, then only for CVEs that are new on the lists."""
+    missing = [
+        r[0]
+        for r in con.execute(
+            "SELECT cve FROM kev UNION SELECT cve FROM epss WHERE chance >= ? EXCEPT SELECT cve FROM cve_product",
+            (epss.HIGH,),
+        )
+    ]
+    everything = db.now() - int(db.get_meta(con, "euvd:all") or 0) >= EUVD_EVERY or len(missing) > 100
+    found = {}
+    if everything or missing:  # usually nothing is missing, and ENISA is not asked at all
+        with httpx.Client(timeout=90, headers={"User-Agent": USER_AGENT}) as client:
+            found = euvd.everything(client) if everything else euvd.some(client, missing)
+    if everything:
+        _accept(con, "euvd", len(found))
+    with con:
+        if everything:
+            con.execute("DELETE FROM cve_product")
+            db.set_meta(con, "euvd:all", db.now())
+        con.executemany(
+            "INSERT OR IGNORE INTO cve_product(cve, vendor, product) VALUES(?,?,?)",
+            [(cve, *row) for cve, rows in found.items() for row in rows or {("", "")}],
+        )
+    total = con.execute("SELECT count(DISTINCT cve) FROM cve_product").fetchone()[0]
+    return total, f"{len(found):,} CVEs read" if found else "up to date", str(sorted(found)).encode(), ""
+
+
 def _reports_run(con):
     from . import reports
 
@@ -662,6 +697,7 @@ def _attack(con, body):
 CUSTOM = {
     "otx-pulses": _otx_run,
     "circl-osint": _circl_run,
+    "euvd": _euvd_run,
     "blog-reports": _reports_run,
     "misp-warninglists": _warninglists_run,
 }

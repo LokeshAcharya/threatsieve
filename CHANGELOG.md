@@ -6,6 +6,11 @@ Versions follow [semantic versioning](https://semver.org). Before 1.0, a minor v
 
 ### Added
 
+- "What I run": list the vendors and products you use. The overview tells you when a CVE for one of them enters CISA's
+  list of exploited vulnerabilities, or when its estimated chance of exploitation reaches 50%. The list stays on your
+  computer. Versions are not compared, and loosely matching names are marked as such.
+- A new feed, the product names of the EU Vulnerability Database (ENISA), makes those matches more exact: CISA often
+  says only "Multiple Products", or "Chromium V8" for Chrome. No key needed.
 - EPSS, the estimated chance that a CVE is exploited in the next 30 days, from FIRST.org's daily file. It is on every
   CVE page, in the search results, the terminal lookup and `/api/lookup`, and the list of exploited CVEs can be sorted
   by it. It does not change verdicts.

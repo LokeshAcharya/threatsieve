@@ -322,6 +322,19 @@ FEEDS: list[Feed] = [
         homepage="https://www.first.org/epss/",
         note="Chance that a CVE is exploited in the next 30 days. Shown beside CISA KEV; it does not change verdicts.",
     ),
+    # Asked only about CVEs that are new on the two lists above, so mostly not at all; everything once a month.
+    Feed(
+        "euvd",
+        "EUVD product names",
+        "ENISA",
+        "https://euvdservices.enisa.europa.eu/api/search",
+        "native",
+        "reference",
+        0,
+        6 * HOUR,
+        homepage="https://euvd.enisa.europa.eu/",
+        note="Products of exploited and high-EPSS CVEs, for What I run. Your own list is not sent.",
+    ),
     Feed(
         "tranco",
         "Tranco top sites (allowlist)",

@@ -113,6 +113,28 @@ CREATE TABLE IF NOT EXISTS epss (
     percentile REAL NOT NULL
 ) WITHOUT ROWID;
 
+-- "What I run" (products.py): the user's list, the products of exploited and high-EPSS CVEs, and when each was new.
+CREATE TABLE IF NOT EXISTS my_product (
+    id      INTEGER PRIMARY KEY,
+    vendor  TEXT NOT NULL COLLATE NOCASE,
+    product TEXT NOT NULL COLLATE NOCASE,   -- '' = everything by this vendor
+    added   INTEGER NOT NULL,
+    UNIQUE(vendor, product)
+);
+CREATE TABLE IF NOT EXISTS cve_product (    -- names from ENISA (euvd.py)
+    cve     TEXT NOT NULL,
+    vendor  TEXT NOT NULL,                  -- '' = not known
+    product TEXT NOT NULL,                  -- '' = ENISA names no product for this CVE
+    PRIMARY KEY (cve, vendor, product)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cve_news (
+    cve  TEXT NOT NULL,
+    why  TEXT NOT NULL,                     -- kev: CISA lists it | epss: its score became high
+    ts   INTEGER NOT NULL,                  -- when this tool saw it; 0 = it was so before the tool looked
+    seen INTEGER NOT NULL DEFAULT 0,        -- the user marked it as checked
+    PRIMARY KEY (cve, why)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS watch (
     value  TEXT PRIMARY KEY,
     type   TEXT NOT NULL,

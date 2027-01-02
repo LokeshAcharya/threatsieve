@@ -3,7 +3,7 @@
 [![tests](https://github.com/LokeshAcharya/threatsieve/actions/workflows/tests.yml/badge.svg)](https://github.com/LokeshAcharya/threatsieve/actions/workflows/tests.yml)
 
 A threat-intelligence workbench that runs on one Linux machine, with no Docker and no cloud account.
-It collects 32 free feeds, scores every IP, domain, URL and hash in them, and tells you **why** it reached
+It collects 33 free feeds, scores every IP, domain, URL and hash in them, and tells you **why** it reached
 each verdict. For a CVE it shows how severe it is, what it affects and whether attackers use it. You can look
 things up, collect them into cases, and export blocklists for your firewall, Pi-hole or MISP.
 
@@ -21,13 +21,13 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries, CVE records
 
 | | |
 |---|---|
-| **Collect** | 32 free feeds. 27 work without an account: 14 through [IntelMQ](https://github.com/certtools/intelmq) bots, the rest through built-in collectors, such as IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, EPSS, the CIRCL OSINT MISP feed and 8 security-research blogs. The other five (three from abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
+| **Collect** | 33 free feeds. 28 work without an account: 14 through [IntelMQ](https://github.com/certtools/intelmq) bots, the rest through built-in collectors, such as IPsum, Spamhaus ASN-DROP, Tor exits, CISA KEV, EPSS, the CIRCL OSINT MISP feed and 8 security-research blogs. The other five (three from abuse.ch, OTX, AbuseIPDB) turn on when you paste a free API key. |
 | **Score** | Each source has a weight and a freshness half-life. Sources combine with noisy-OR, one vote per operator, so two lists from the same operator do not count twice. Popular sites (Tranco, Umbrella) and known research scanners are capped unless strong feeds disagree, and anything on your own allowlist scores 0. The indicator page shows how each source counted. |
 | **Investigate** | Indicator page with a sighting timeline (when each feed listed it), a verdict-change history, a relations view (list or graph: ASN, networks, same /24, URLs on a domain, shared malware family, threat reports, cases), notes, and 12 lookup services, quota-aware and cached. Private and reserved IPs are never sent to them. |
 | **CVEs** | Each CVE page shows the description, CVSS severity, affected products and versions ([CIRCL](https://vulnerability.circl.lu/)), whether CISA confirms attacks (KEV), and the estimated chance of exploitation in the next 30 days ([EPSS](https://www.first.org/epss/)). The list of exploited CVEs can be sorted by that chance. |
 | **Cases** | Group the indicators of one investigation, paste whole reports to extract IOCs (defanged ones too), keep a timeline of notes, and close a case with a resolution. Export as CSV, STIX 2.1, a MISP event or a plain list. |
 | **Threat reports** | New articles from Check Point, Microsoft, Securelist, Proofpoint, The DFIR Report, Unit 42, ESET and SANS ISC. It extracts IOCs and MITRE ATT&CK techniques, skips reference links and known benign hashes ([MISP warninglists](https://github.com/MISP/misp-warninglists)), and lists CVEs separately. |
-| **Watch** | A watchlist for your own IPs and domains, plus an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
+| **Watch** | "What I run": list the products you use, and the overview tells you when one of their CVEs is newly exploited (CISA KEV) or likely to be (EPSS of 50% or more). The list is never sent anywhere. Also a watchlist for your own IPs and domains, and an optional certificate-transparency watch for lookalike domains of your brand. It runs a local [certstream-server-go](https://github.com/d-Rickyy-b/certstream-server-go) and ignores the brand's own subdomains, using the Public Suffix List. |
 | **Export** | nftables, ipset, hosts/Pi-hole, plain list, CSV, STIX 2.1, and a **MISP feed** that a MISP instance can subscribe to. Private, reserved, allowlisted and scanner addresses are left out of blocklists. |
 
 ![Indicator page, dark theme](docs/screenshots/indicator-dark.png)
@@ -40,7 +40,7 @@ RFC 2606), fictional malware and reports, and real CISA KEV entries, CVE records
 |---|---|---|---|---|
 | Install | one bash script, no Docker | Docker Compose | Docker, Elasticsearch | full web stack |
 | RAM | ~0.7 GB in use (measured, 14 processes) | 4 GB basic, 16 GB heavy use | 8 GB platform + 8 GB Elasticsearch | 4 GB, 8 GB recommended |
-| Collects feeds by itself | yes (32) | optional (Ingestors) | via connectors | yes |
+| Collects feeds by itself | yes (33) | optional (Ingestors) | via connectors | yes |
 | Explains each verdict | yes, per source | per analyzer report | one score per indicator, lowered with age | no |
 | Built for | one analyst on one computer | IOC enrichment at scale | a knowledge graph | sharing between organisations |
 
@@ -62,7 +62,7 @@ so it can feed them.
 - **STIX 2.1** passes `stix2-validator --strict`.
 - **nftables and ipset** exports are loaded for real (`nft -f`, `ipset restore`) in a network namespace.
 - **Certificate watch:** tested against the live CT logs (about 115k certificates in 45 s).
-- **Tests:** 258 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
+- **Tests:** 288 offline tests (`./threatsieve.sh test`), including SQL-injection, XML-attack, cross-site-request and DNS-rebinding tests, plus `ruff` lint and format checks and CodeQL, run by GitHub Actions on every push.
 
 ## Commands
 
@@ -102,7 +102,8 @@ IntelMQ (AGPL-3.0) runs as a separate program. Bundled reference data: MISP warn
 Public Suffix List private section (MPL 2.0), and the IANA TLD list. The demo adds nine entries of CISA's KEV
 catalogue (CC0 1.0), their EPSS scores from [FIRST.org](https://www.first.org/epss/), their CVE records
 (© The MITRE Corporation, under the [CVE terms of use](https://www.cve.org/Legal/TermsOfUse)), and MITRE ATT&CK
-technique names (© The MITRE Corporation).
+technique names (© The MITRE Corporation). Product names of CVEs come from the
+[EU Vulnerability Database](https://euvd.enisa.europa.eu/) (source: ENISA).
 
 ## Licence
 

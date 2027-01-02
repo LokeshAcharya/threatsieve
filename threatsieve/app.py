@@ -30,7 +30,7 @@ def scheduler() -> None:
     """One thread does all background writes, so SQLite never has two background writers."""
     started = time.monotonic()
     # Reference data first: the GUI needs ASN data and allowlists early.
-    order = ["iptoasn", "tranco", "umbrella", "cisa-kev", "epss", "tor-exits", "spamhaus-asndrop", "ipsum"]
+    order = ["iptoasn", "tranco", "umbrella", "cisa-kev", "epss", "euvd", "tor-exits", "spamhaus-asndrop", "ipsum"]
     native = [f.id for f in FEEDS if f.kind == "native"]
     native = order + [f for f in native if f not in order]
     while not _stop.is_set():

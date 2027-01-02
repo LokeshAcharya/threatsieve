@@ -22,7 +22,7 @@ import json
 import random
 from pathlib import Path
 
-from . import cases, config, db, store
+from . import cases, config, db, products, store
 from .feeds import FEEDS, FEEDS_BY_ID
 
 DAY = 86400
@@ -53,6 +53,9 @@ EPSS = [
     ("CVE-2021-44228", 0.99999, 1.0),
     ("CVE-2021-44168", 0.00906, 0.61786),  # exploited, and still a low forecast
 ]
+
+MY_PRODUCTS = [("Fortinet", "FortiOS"), ("Palo Alto Networks", "PAN-OS"), ("Progress", "MOVEit Transfer")]
+NEW_CVE = "CVE-2024-3400"  # as if CISA had listed it a few hours ago
 
 # MITRE ATT&CK technique names and tactics, as published.
 ATTACK = [
@@ -125,6 +128,10 @@ def _reference(con, now: int) -> None:
     con.executemany(
         "INSERT OR REPLACE INTO enrichment(provider, type, value, fetched_at, ok, data) VALUES('circl','cve',?,?,1,?)",
         [(cve, now, json.dumps({**record, "_state": "ok"})) for cve, record in CVE_RECORDS.items()],
+    )
+    con.executemany(
+        "INSERT OR IGNORE INTO cve_product(cve, vendor, product) VALUES(?,?,?)",
+        [(cve, p["vendor"], p["product"]) for cve, record in CVE_RECORDS.items() for p in record["products"][:20]],
     )
     con.executemany("INSERT OR REPLACE INTO attack_technique(id, name, tactics) VALUES(?,?,?)", ATTACK)
     # Reserved names stand in for the top-sites list, so the allowlist cap shows up in the demo.
@@ -382,6 +389,10 @@ def _extras(s: _Seeder) -> None:
             ("northwind.example.com", "domain", "Our main domain", s.ago(30)),
         ],
     )
+    for vendor, product in MY_PRODUCTS:
+        products.add(s.con, vendor, product)
+    s.con.execute("UPDATE my_product SET added=?", (s.ago(30),))
+    s.con.execute("UPDATE cve_news SET ts=? WHERE cve=?", (s.ago(0.2), NEW_CVE))
 
 
 def _feed_state(s: _Seeder) -> None:
